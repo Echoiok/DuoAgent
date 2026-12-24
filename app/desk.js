@@ -1,0 +1,337 @@
+'use strict';
+const $=s=>document.querySelector(s);
+const call=window.duo.call;
+const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const last=p=>(p||'').split(/[\\/]/).pop();
+const options={
+  group:['群聊','chat','聊聊天'],
+  duo:['双人协作','pair','并行构思，GPT 实现，Gemini 盲审'],
+  blind:['独立盲审','eye','GPT 先实现，再由新会话独立审核'],
+  gpt:['仅 GPT','code','在选定目录开发与验证'],
+  gem:['仅 Gemini','star','基于你的文字和图片独立咨询']
+};
+const roles={gpt:'GPT',gem:'Gemini',all:'所有工作中的成员'};
+const groupPrompts={hi:'先互相介绍一下吧，你们俩平时最喜欢聊什么？',fun:'如果明天一起放假，你们俩会怎么安排这一天？',debate:'来场友好辩论吧，猫和狗谁更适合当程序员的搭档？Gemini 你先选一个吧。'};
+const workIntro=$('#sub').innerHTML,workButtons=$('#suggest').innerHTML;
+const starters={
+  new:['duo','帮我在当前项目中实现以下功能，并验证实际效果：\n'],
+  ideas:['gem','请给出三个差异明显的创意方向，说明各自最吸引人的地方和实现成本。我的想法是：\n'],
+  review:['gem','请独立检查我上传的界面截图。先描述第一眼看到的重点，再指出最影响体验的三处问题和具体修改建议。']
+};
+let data,id,mode='duo',to='all',images=[],timer,busy=false,drafts={},confirmId,artPhoto=null;
+const field=$('textarea'),modal=$('#modal'),menu=$('#menu'),sc=$('#scroll');
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+$('#logo').innerHTML=logo();
+function toast(text){
+  if(modal.open){const box=$('#modalError');if(box){box.textContent=text;return}}
+  clearTimeout(timer);$('#toast').textContent=text;$('#toast').hidden=false;
+  timer=setTimeout(()=>$('#toast').hidden=true,4000);
+}
+function fit(){field.style.height='auto';field.style.height=Math.min(field.scrollHeight+4,Math.max(85,innerHeight-635),160)+'px'}
+field.oninput=fit;
+function people(){
+  const {chat:c,links:l,settings:s}=data;
+  $('#crew').innerHTML=['gpt','gem'].map(w=>{
+    const a=data.active[w],link=l[w];
+    return `<button class="member" data-act="${link.ok===false?'settings':'models'}" title="${escape(cliLabel(w))}">${avatar(w)}<span class="textcol"><b>${roles[w]}</b><small class="cut">${escape(a||(link.checking?'正在检测…':!link.ok&&link.label)|| s[w+'Model']||(mode==='group'?(w==='gpt'?'龙娘 · Codex':'猫娘 · 反重力'):(w==='gpt'?'Codex · 开发实现':'反重力 · 创意审核')))}</small></span><span class="dot ${a?'on busy':link.ok?'on':link.label?'off':''}"></span></button>`;
+  }).join('');
+  $('#user').innerHTML=`<button data-act="settings" title="个人资料和设置">${avatar('me',s.photo)}<span class="textcol"><b class="cut">${escape(s.name)}</b><small>开发者</small></span>${icon('settings')}</button>`;
+  if(artPhoto!==s.photo){$('#art').innerHTML=portrait(s.photo);artPhoto=s.photo}
+}
+function historyList(){
+  const q=$('#search').value.toLowerCase().trim();
+  const filtered=data.list.filter(i=>(i.title+' '+i.folder).toLowerCase().includes(q));
+  $('#history').innerHTML=filtered.map(x=>`<div class="hist ${x.id===id?'active':''}"><button data-act="select" data-key="${x.id}" title="${escape(x.title+' '+x.folder)}">${icon(x.id===data.running?'pulse':x.mode==='group'?'pair':'chat',16)}<span class="cut">${escape(x.title)}</span></button>${x.state?`<button data-act="remove" data-key="${x.id}" title="删除本地对话" class="trash">${icon('bin',15)}</button>`:''}</div>`).join('')||'<div class="secondary">没有匹配的对话</div>';
+}
+$('#search').oninput=historyList;
+const inChat=()=>data.running===id;
+const endings={
+  player:'轮到你了',done:'',limit:'已到连续发言上限',repeat:'话题有些重复，先歇一会儿',
+  stopped:'已暂停',error:'本次接话中断'
+};
+function liveRoom(c,live){
+  const f=c.group||{};
+  if(live){
+    const who=Object.keys(data.active)[0];
+    let activity=who?`<span>${avatar(who)}<b>${roles[who]}</b>${escape(data.active[who])}<i class="dot on busy"></i></span>`:'<span>正在交接…</span>';
+    if(f.turns+2>=f.limit && !f.queued)activity+=`<span class="secondary">剩余 ${Math.max(0,f.limit-f.turns)} 次发言</span>`;
+    if(f.queued)activity+=`<span class="secondary">已收到 ${f.queued} 条插话</span>`;
+    return activity+`<button class="wait-me" data-act="floor" aria-pressed="${!!f.takeFloor}">${icon(f.takeFloor?'check':'chat',15)}${f.takeFloor?'说完等你 · 取消':'说完等我'}</button>`;
+  }
+  if(!c.messages.length||data.running)return '';
+  const tail=c.messages.findLast(m=>roles[m.who]||m.who==='me');
+  if(!tail)return '';
+  const reason=endings[f.reason]||'';
+  return `<span class="turn-note">${reason?escape(reason):''}</span><button class="resume-chat" data-act="continue" title="从上次发言处接着聊，使用当前模型">${icon('retry',15)}继续聊</button>`;
+}
+function controls(){
+  const c=data.chat,s=data.settings,live=inChat(),social=mode==='group';
+  document.body.classList.toggle('social',social);
+  document.querySelectorAll('#spaces button').forEach(b=>b.classList.toggle('selected',(b.dataset.key==='group')===social));
+  $('#folder').hidden=social;
+  $('#mode').hidden=social;
+  $('#models').hidden=live;
+  const named=['gpt','gem'].filter(w=>s[w+'Model']);
+  $('#models').innerHTML=icon('star',16)+(named.length?'<span class="cut">'+escape(named.map(w=>s[w+'Model']).join(' / '))+'</span>':'选择模型')+icon('down',13);
+  $('#models').title='GPT · '+(s.gptModel||'默认')+' / Gemini · '+(s.gemModel||'默认');
+  $('#new').innerHTML=icon('plus')+(social?'新群聊':'新对话')+'<kbd>Ctrl N</kbd>';
+  if(!c.messages.length){
+    $('h1').textContent=social?'今天，想聊点什么？':'今天，一起做点什么？';
+    $('#sub').innerHTML=social?'和 <b>GPT 龙娘</b>、<strong>Gemini 猫娘</strong> 一起聊聊天':workIntro;
+    $('#suggest').innerHTML=social?['先打个招呼','聊聊假期','来场辩论'].map((t,i)=>`<button data-act="say" data-key="${Object.keys(groupPrompts)[i]}">${icon(['chat','star','pair'][i])}${t}</button>`).join(''):workButtons;
+
+  }
+  $('#folder').innerHTML=icon('folder',17)+`<span class="cut">${escape(last(c.folder)||'选择项目文件夹')}</span>`+icon('down',13);
+  $('#folder').title=c.folder||'选择项目文件夹';
+  $('#folder').disabled=live;$('#reveal').hidden=!c.folder;
+  $('#fun').setAttribute('aria-checked',String(s.fun));
+  document.body.classList.toggle('plain',!s.fun);
+  $('#addimage').hidden=live;
+  $('#pref').hidden=live||!['duo','blind','group'].includes(mode);
+  $('#pref').dataset.act=social?'chatSettings':'preferences';
+  $('#pref').title=social?'群聊接话设置':'协作选项';
+  $('#stop').title=social?'立即停止，保留已经发出的消息':'中止本次任务';
+  $('#stop').hidden=!live;
+  const other=data.running&&!live;
+  field.placeholder=other?'另一条对话正在工作，请等待完成…':live?(social?'插一句，下一位会优先回应…':'给工作中的成员补充一句…'):social?'发到群里，或用 @GPT、@Gemini 点名…':mode==='gem'?'向 Gemini 提问，或附上界面截图…':'说说你的想法，或给团队一个任务…';
+  field.disabled=!!other;$('#send').disabled=!!other||busy;
+  if(live&&to!=='all'&&!data.active[to])to='all';
+  $('#mode').innerHTML=live?icon('pair',17)+roles[to]+icon('down',14):icon(options[mode][1],17)+options[mode][0]+icon('down',14);
+  $('#att').innerHTML=images.map((i,k)=>`<button data-act="unattach" data-key="${k}">${icon('image',14)}<span class="cut">${escape(i.name)}</span>${icon('close',13)}</button>`).join('');
+  $('#live').innerHTML=social?liveRoom(c,live):live?(Object.entries(data.active).map(([w,tag])=>`<span>${avatar(w)}<b>${roles[w]}</b><em class="cut">${escape(c.activity[w]||tag)}</em><i class="dot on busy"></i></span>`).join('')||'<span>正在整理项目材料…</span>'):'';
+  const help=social?'可以指定谁先说 · @ 点名单独回复 · 群聊无需项目目录':mode==='gem'?'仅发送你的文字、对话背景和附件，不读取项目目录':mode==='gpt'?'GPT 可修改项目文件，保留原始版本便于回滚':(s.share?'盲审会向 Gemini 发送作品节选与预览图':'仅共享需求与手动附件，不发送项目文件')+' · 最多返工 '+s.retries+' 轮';
+  $('#bottom').textContent=help;
+  const tip=social && c.messages.length?'他们会自己判断何时接话、何时等你 · 也可以手动继续':help;
+  $('#hint').textContent=live?(social?(c.group?.takeFloor?'这次发完就等你回应':c.group?.queued?'当前成员发完后会先回应你的插话':'可以随时插话 · 点「说完等我」让当前成员发完后暂停'):'Enter 补充指令 · 停止不会撤销已写入的文件'):tip;
+}
+function rich(text){
+  return escape(text).split('\x60\x60\x60').map((part,i)=>i%2?'<pre>'+part.replace(/^[a-zA-Z0-9_-]*\n/,'')+'</pre>':part.replace(/\x60([^\x60\n]+)\x60/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')).join('');
+}
+function messages(changed){
+  const near=changed||sc.scrollHeight-sc.clientHeight-sc.scrollTop<96;
+  const log=$('#log');
+  if(changed)log.replaceChildren();
+  const c=data.chat;
+  for(const [idx,m] of c.messages.entries()){
+    let el=log.children[idx];
+    if(!el){el=document.createElement('div');log.appendChild(el)}
+    if(el.raw===m.text&&el.photo===data.settings.photo&&el.name===data.settings.name)continue;
+    el.raw=m.text;el.photo=data.settings.photo;el.name=data.settings.name;
+    if(m.who==='sys'){el.className='sys '+(m.tag||'');el.textContent=m.text;continue}
+    const who=m.who;
+    const joint=m.groupId&&idx>0&&m.groupId===c.messages[idx-1].groupId&&c.messages[idx-1].who===who;
+    el.className='row '+who+(joint?' joint':'')+(!changed&&mode==='group'?' incoming':'');
+    if(m.groupId)el.dataset.turn=m.groupId;
+    if(joint)el.setAttribute('aria-label',roles[who]+' 的第 '+m.part+' 条消息');
+    el.innerHTML=avatar(who,data.settings.photo)+`<div class="talk"><div class="by"><b>${escape(who==='me'?data.settings.name:roles[who])}</b><label>${escape(m.tag)}</label><time>${new Date(m.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</time><button data-act="copy" data-key="${idx}" class="copy" title="复制正文">${icon('copy',14)}</button></div><div class="bubble">${rich(m.text)}${m.images?.length?'<div class="secondary">图片 · '+escape(m.images.join('、'))+'</div>':''}</div></div>`;
+  }
+  if(near){sc.scrollTop=sc.scrollHeight;requestAnimationFrame(()=>{sc.scrollTop=sc.scrollHeight})}
+}
+function paint(next){
+  const changed=id!==next.chat.id;
+  if(changed){
+    if(id)drafts[id]={input:field.value,images,mode};
+    id=next.chat.id;const d=drafts[id];
+    field.value=d?.input||'';mode=d?.mode||next.chat.mode;images=d?.images||[];to='all';menu.hidden=true;
+  }
+  const nearEnd=!changed && sc.scrollHeight-sc.clientHeight-sc.scrollTop<120;
+  data=next;
+  document.body.classList.toggle('empty',!data.chat.messages.length);
+  historyList();people();controls();messages(changed);syncClients();
+  if(nearEnd)sc.scrollTop=sc.scrollHeight;
+  if(changed)fit();
+}
+function open(title,body,foot=''){
+  modal.innerHTML=`<h2>${title}<span class="grow"></span><button data-icon="close" data-act="dismiss">${icon('close')}</button></h2>${body}<p id="modalError"></p>${foot}`;
+  if(!modal.open)modal.showModal();
+}
+const foot=(act,text,cls='primary')=>`<div class="line"><span class="grow"></span><button data-act="dismiss">取消</button><button data-act="${act}" class="${cls}">${text}</button></div>`;
+function cliLabel(w){
+  const link=data.links[w];
+  return link.checking||!link.label?'正在检测…':[link.version,link.label].filter(Boolean).join(' · ');
+}
+function cliDetail(w){
+  const link=data.links[w],name=w==='gem'?'agy.exe':'codex.exe';
+  if(link.checking||!link.label)return '正在查找 '+name+' 并检查登录…';
+  if(link.file)return link.file;
+  const target=w==='gem'?'%LOCALAPPDATA%\\agy\\bin\\agy.exe':name;
+  return '请重新检测，或点「指定程序」选择 '+target+'。';
+}
+function modelHint(w){
+  const link=data.links[w],count=data.models[w].length;
+  if(link.checking||!link.label)return '正在检测客户端…';
+  if(!link.ok)return link.label+'。请在设置中检查客户端。';
+  if(link.loading)return '已登录，正在读取模型…';
+  if(link.catalogError)return count?'更新失败，仍显示上次的 '+count+' 个模型':'已登录，暂时读不到模型。请稍后重试或在设置里填写模型 ID。';
+  return '已从客户端读取 '+count+' 个可选模型';
+}
+// Patch only the status and model controls. Do not reopen a dismissed dialog
+// or replace a nickname, custom model ID or selection being edited.
+function syncClients(){
+  if(!modal.open)return;
+  const checking=Object.values(data.links).some(l=>l.checking);
+  const probe=$('[data-act="probe"]'),refresh=$('[data-act="refreshModels"]');
+  if(probe)probe.disabled=checking;
+  if(refresh)refresh.disabled=checking||Object.values(data.links).some(l=>l.loading);
+  for(const w of ['gpt','gem']){
+    const label=$('#cli-'+w),select=$('#pick-'+w);
+    if(label){
+      label.textContent=cliLabel(w);
+      $('#path-'+w).textContent=cliDetail(w);
+      const help=$('#login-'+w),link=data.links[w];
+      help.hidden=!(link.file&&!link.ok&&/登录/.test(link.label));
+      help.textContent=help.hidden?'':"在 PowerShell 中登录　& '"+link.file.replaceAll("'","''")+"' login";
+    }
+    if(!select)continue;
+    $('#hint-'+w).textContent=modelHint(w);
+    const list=data.models[w],key=JSON.stringify(list);
+    if(select.lastList===key)continue;
+    const picked=select.lastList===undefined?data.settings[w+'Model']:select.value;
+    const items=list.map(m=>new Option(m.name+(m.default?' · 默认':''),m.id));
+    if(picked&&!list.some(m=>m.id===picked))items.push(new Option(picked,picked));
+    select.replaceChildren(new Option('跟随官方默认',''),...items);
+    select.value=picked;
+    select.lastList=key;
+  }
+}
+function models(){
+  const sections=['gpt','gem'].map(w=>`<div class="sheet"><div class="line">${avatar(w)}<b>${roles[w]}</b>
+      <select class="grow" id="pick-${w}" aria-label="${roles[w]} 模型"></select></div>
+      <p id="hint-${w}" aria-live="polite"></p></div>`).join('');
+  open('选择模型',sections+'<p>工作和群聊共用此选择，下次发送时生效。不同模型会分别消耗对应订阅的额度。</p><button data-act="refreshModels">更新列表</button>',foot('saveModels','应用'));
+  syncClients();
+}
+function settings(){
+  const s=data.settings;
+  const list=['gpt','gem'].map(w=>{
+    return `<div class="sheet"><div class="line">${avatar(w)}<div class="textcol"><b>${w==='gpt'?'GPT · Codex':'Gemini · Antigravity'}</b><small id="cli-${w}" aria-live="polite"></small></div><button data-act="cli" data-key="${w}">指定程序</button></div><p id="path-${w}"></p><p id="login-${w}" hidden></p><div class="line"><span class="secondary">模型</span><input class="grow" id="${w}Model" placeholder="跟随官方 CLI 默认模型" value="${escape(s[w+'Model'])}"></div></div>`;
+  }).join('');
+  open('设置',`<div class="line">${avatar('me',s.photo)}<input id="myname" aria-label="昵称" maxlength="22" class="grow" value="${escape(s.name)}"><button data-act="photo">换头像</button>${s.photo?'<button data-act="resetPhoto">恢复</button>':''}</div>
+  <div class="line"><b>官方客户端</b><span class="grow"></span><button data-act="probe">${icon('retry',15)}重新检测</button></div>${list}
+  <p>两位成员分别使用各自的订阅额度。模型留空会使用客户端默认值，也可以填写模型 ID。对话记录和头像保存在此电脑上。</p>
+  <div class="line"><b>协作选项</b><span class="grow"></span><button data-act="preferences">设置审核与共享 ${icon('right',14)}</button></div>`,foot('save','保存'));
+  syncClients();
+}
+function preferences(){
+  const s=data.settings;
+  open('协作选项',`<div class="line">自动返工上限<span class="grow"></span><select id="rounds">${[0,1,2,3].map(n=>`<option value="${n}" ${s.retries===n?'selected':''}>${n?n+' 轮':'不自动返工'}</option>`).join('')}</select></div>
+    <p>Gemini 独立审核后，明确要求修改时才会返工。遇到分歧或材料不足会停下来交给你判断。</p>
+    <div class="sheet"><div class="line"><label><input type="checkbox" id="share" ${s.share?'checked':''}>向 Gemini 共享本轮变更</label></div>
+    <p>默认只共享 GPT 报告成功写入的常见文本和图片，以及本轮更新的 duo-review-* 预览图。会过滤部分敏感文件和行，无法保证识别所有机密。</p>
+    <div class="line"><label><input type="checkbox" id="broad" ${s.broad?'checked':''}>包括本轮其他文件变更</label></div>
+    <p>可包含脚本生成的作品，也可能包含其他程序同时改动的文件。涉密项目请关闭共享。</p>
+    <div class="line"><label><input type="checkbox" id="progress" ${s.progress?'checked':''}>创意阶段同步 GPT 的文件进度</label></div>
+    <p>开启后，两位成员同时工作时，Gemini 也会收到 GPT 已写入的文件名。盲审仍使用新会话。</p></div>
+    <p>关闭后仍会传送需求和手动添加的图片。GPT 始终可操作选定项目。更改从下次发送起生效。</p>`,foot('savePrefs','保存'));
+}
+function chatSettings(){
+  const s=data.settings;
+  open('群聊接话设置',`<div class="line"><b>连续发言上限</b><span class="grow"></span><select id="chatLimit" aria-label="连续发言上限">${[4,6,8,12,16,24].map(n=>`<option value="${n}" ${s.chatLimit===n?'selected':''}>${n} 次</option>`).join('')}</select></div>
+    <p>两位成员每次都自己决定说几条，接下来由谁说。需要你的意见或聊完了，就会提前停下。</p>
+    <div class="sheet"><p>一次发言可以分成多个气泡。上限按两人合计的发言次数计算，避免自动接话一直消耗订阅。达到上限后可点「继续聊」。</p></div>
+    <p>发送「Gemini 你先说」可以指定开场。想只听一位的回复，可以用 @GPT 或 @Gemini。点名仍是公开群消息。</p>`,foot('saveChat','保存'));
+}
+function groupDetails(c){
+  const f=c.group||{};
+  const totals=f.limit?`<h3>本次已发言 ${Number(f.turns)||0} 次 · 最多 ${Number(f.limit)} 次</h3>`:'';
+  open('群聊详情',`<p>每位成员先决定发一条还是分几条，全部发完后才会把「结束了」作为内部信号交给下一位。需要你回应时，群聊就会停下来。</p>${totals}
+    ${['gpt','gem'].map(w=>`<div class="sheet"><div class="line">${avatar(w)}<b>${roles[w]}</b>${escape(c.models[w]||data.settings[w+'Model']||'默认')}</div><p>${c.usage[w]?Number(c.usage[w]).toLocaleString()+' tokens':'本次暂无用量'}</p></div>`).join('')}
+    <p>「说完等我」会等当前成员发完，点「停止」则立即中止。插话会在下一次发言时优先处理。</p>
+    <div class="line"><button data-act="chatSettings">${icon('tune',16)}接话设置</button><span class="grow"></span><button data-act="models">切换模型</button></div>`);
+}
+function info(){
+  const c=data.chat;
+  if(c.mode==='group')return groupDetails(c);
+  open('协作详情',`<p>${escape(c.folder||'尚未选择目录')}</p><h3>最近一次任务 · ${escape(c.state||'未开始')}</h3>
+  <div class="sheet">${['gpt','gem'].map(w=>`<div class="line">${avatar(w)}<div class="textcol"><b>${roles[w]}</b><small>${escape(c.models[w]||'—')}</small></div>${c.usage[w]?Number(c.usage[w]).toLocaleString()+' tokens':'—'}</div>`).join('')}</div>
+  <p>用量来自各 CLI 的本轮报告，可能含缓存和上下文，不等同于订阅剩余额度。</p>
+  <h3>检测到变更的文件</h3><p>${c.files.map(escape).join('<br>')||'暂无记录'}</p>
+  <h3>协作方式</h3><p>双人协作时，GPT 先动手，Gemini 同时独立构思。建议会转给 GPT。之后用全新会话检查成品，不附带作者的自评。仅 GPT 可在选定目录开发。切换目录将开启新对话。</p>
+  <div class="line"><button data-act="preferences">${icon('tune')}协作选项</button><span class="grow"></span><small>DuoAgent ${escape(data.version)}</small></div>`);
+}
+function menus(){
+  if(mode==='group')return;
+  menu.hidden=!menu.hidden;
+  if(menu.hidden)return;
+  const opts=inChat()?Object.fromEntries(['all',...Object.keys(data.active)].map(w=>[w,[roles[w],'pair','追加工作指令']])):Object.fromEntries(Object.entries(options).filter(([k])=>k!=='group'));
+  menu.innerHTML=Object.entries(opts).map(([k,[name,ic,d]])=>`<button data-act="choose" data-key="${k}" class="${k===(inChat()?to:mode)?'chosen':''}">${icon(ic,19)}<span class="textcol"><b>${name}</b><small>${d}</small></span>${k===(inChat()?to:mode)?icon('check',16):''}</button>`).join('');
+}
+async function send(){
+  const text=field.value.trim();
+  if(!text){field.focus();return}
+  if(busy)return;
+  busy=true;controls();
+  try{
+    if(!data.running && !['gem','group'].includes(mode)&&!data.chat.folder && !await call('folder'))return;
+    await call('send',{mode,text,to,images:images.map(x=>x.id)});
+    field.value='';images=[];fit();paint(await call('get'));
+  }finally{busy=false;controls()}
+}
+async function action(k,v){
+  switch(k) {
+    case 'space':if((mode==='group')===(v==='group'))return;await call('space',{group:v==='group'});field.focus();break;
+    case 'say':field.value=groupPrompts[v];fit();field.focus();return;
+    case 'models':return models();
+    case 'refreshModels':case 'probe':return call('probe');
+    case 'cli':return call('cli',{who:v});
+    case 'saveModels':await call('settings',{gptModel:$('#pick-gpt').value,gemModel:$('#pick-gem').value});modal.close();break;
+    case 'new':await call('new');$('#search').value='';field.focus();break;
+    case 'select':await call('select',{id:v});break;
+    case 'remove':confirmId=v;open('删除这条对话？','<p>删除本机对话记录，保留项目文件。官方客户端可能仍有自己的记录。</p>',foot('confirm','删除','danger'));return;
+    case 'confirm':await call('remove',{id:confirmId});modal.close();break;
+    case 'collapse':document.body.classList.toggle('collapsed');fit();return;
+    case 'search':$('#search').hidden=!$('#search').hidden;$('#search').value='';historyList();$('#search').focus();return;
+    case 'folder':await call('folder');break;
+    case 'reveal':return call('reveal');
+    case 'fun':await call('settings',{fun:!data.settings.fun});break;
+    case 'modes':return menus();
+    case 'choose':if(inChat())to=v;else mode=v;controls();field.focus();return;
+    case 'images':images=[...images,...await call('images')].slice(0,4);controls();return;
+    case 'unattach':images.splice(Number(v),1);controls();return;
+    case 'stop':await call('stop');return;
+    case 'floor':await call('floor');break;
+    case 'chatSettings':return chatSettings();
+    case 'saveChat':await call('settings',{chatLimit:$('#chatLimit').value});modal.close();break;
+    case 'continue':{
+      if(busy||data.running)return;
+      busy=true;
+      try{await call('continue');paint(await call('get'))}
+      finally{busy=false;controls()}
+      field.focus();
+      return;
+    }
+    case 'starter':{
+      if(field.value.trim()){field.focus();toast('已保留当前草稿，清空后可以填入示例');return}
+      [mode,field.value]=starters[v];controls();fit();field.focus();return;
+    }
+    case 'send':return send();
+    case 'settings':return settings();
+    case 'preferences':return preferences();
+    case 'info':return info();
+    case 'dismiss':modal.close();return;
+    case 'photo':case 'resetPhoto':{
+      const unsaved=['myname','gemModel','gptModel'].map(x=>$('#'+x)?.value);
+      if(k==='resetPhoto')await call('settings',{resetPhoto:true});
+      else await call(k,{who:v});
+      paint(await call('get'));settings();
+      ['myname','gemModel','gptModel'].forEach((x,i)=>$('#'+x).value=unsaved[i]);return;
+    }
+    case 'savePrefs':await call('settings',{share:$('#share').checked,broad:$('#broad').checked,progress:$('#progress').checked,retries:$('#rounds').value});modal.close();break;
+    case 'save':await call('settings',{name:$('#myname').value,gemModel:$('#gemModel').value.trim(),gptModel:$('#gptModel').value.trim()});modal.close();break;
+    case 'copy':await navigator.clipboard.writeText(data.chat.messages[v].text);toast('已复制');return;
+  }
+  paint(await call('get'));
+}
+document.onclick=e=>{
+  const b=e.target.closest('[data-act]');
+  if(b?.dataset.act!=='modes')menu.hidden=true;
+  if(b) action(b.dataset.act,b.dataset.key).catch(e=>toast(e.message));
+};
+document.onkeydown=e=>{
+  if(modal.open||e.isComposing||e.keyCode===229)return;
+  if(e.key==='Escape')menu.hidden=true;
+  if(e.ctrlKey&&e.key.toLowerCase()==='n'){e.preventDefault();action('new').catch(err=>toast(err.message))}
+  if(e.key==='Enter'&&!e.shiftKey&&e.target===field){e.preventDefault();send().catch(err=>toast(err.message))}
+};
+window.duo.onChange(paint);window.duo.onProblem(toast);
+call('get').then(s=>{paint(s);field.focus()}).catch(e=>toast(e.message));

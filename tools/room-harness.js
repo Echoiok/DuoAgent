@@ -1,0 +1,36 @@
+'use strict';
+// Test-only Electron entry point. It replaces the two provider boundaries, not
+// the delivery coordinator, IPC, disk store, or renderer. Never bundled.
+const path=require('node:path');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const temp=process.env.DUO_TEST_DIR;
+assert.equal(path.dirname(temp),path.resolve('.qa'));
+assert.ok(path.basename(temp).startsWith('room-ui-'));
+const {setTimeout:wait}=require('node:timers/promises');
+const rpc=require('../app/rpc');
+rpc.status=async()=>({ok:true,label:'测试登录'});
+rpc.catalog=async()=>[];
+const providers=require('../app/agents');
+const recorded=JSON.parse(fs.readFileSync(path.join(temp,'turns.json'),'utf8'));
+let run=0;
+function member(name){
+  return class {
+    constructor(_,s,log){this.log=log;this.abort=new AbortController()}
+    async ask(text){
+      this.log('text','{"messages":["DO_NOT_PUBLISH_THIS_PREVIEW"');
+      await wait(280,undefined,{signal:this.abort.signal});
+      const idx=run++;
+      const part=recorded[idx];
+      if(part){
+        assert.equal(name,part.who);
+        if(idx>0)assert.ok(text.includes('"text":"结束了"'));
+        return JSON.stringify({messages:part.messages,next:part.next});
+      }
+      return JSON.stringify({messages:['这次先聊第一个点。','然后是第二个点。','你怎么想？'],next:'peer'});
+    }
+    close(){this.abort.abort()}
+  };
+}
+providers.Codex=member('gpt');providers.Gemini=member('gem');
+require('../app/main');

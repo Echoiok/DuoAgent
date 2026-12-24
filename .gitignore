@@ -1,0 +1,26 @@
+node_modules/
+dist/
+out/
+outputs/
+.qa/
+coverage/
+app/dragon.png
+
+# Local data, credentials and diagnostics
+desk.json
+desk.json.*
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.log
+*.dmp
+*.tmp
+Thumbs.db
+.DS_Store
+
+# Distribute the packaged app through release assets
+*.exe
+*.zip

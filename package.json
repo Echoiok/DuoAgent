@@ -1,0 +1,22 @@
+{
+  "name": "duoagent",
+  "productName": "DuoAgent",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Codex and Antigravity desktop workspace",
+  "main": "app/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "build": "node tools/build.js",
+    "check-ui": "node tools/ui.js",
+    "check-room": "node tools/turn-ui.js",
+    "verify": "node tools/verify.js",
+    "probe": "node tools/probe.js"
+  },
+  "devDependencies": {
+    "electron": "45.1.0",
+    "playwright-core": "1.64.1",
+    "resedit": "1.7.2"
+  }
+}

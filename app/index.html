@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DuoAgent</title>
+<link rel="stylesheet" href="./style.css">
+<script defer src="art.js"></script><script defer src="desk.js"></script>
+</head>
+<body>
+<aside id="rail">
+  <div class="brand drag"><span id="logo"></span>DuoAgent<button data-act="collapse" data-icon="panel" title="收起侧栏"></button></div>
+  <div class="newrow"><button id="new" data-act="new"><i data-icon="plus"></i>新对话<kbd>Ctrl N</kbd></button></div>
+  <div class="caption">最近对话<button data-icon="search" data-act="search" title="搜索对话"></button></div>
+  <input type="search" id="search" placeholder="搜索标题或项目" hidden>
+  <div id="history"></div>
+  <div id="team"><div class="caption">协作成员<button data-act="settings" data-icon="tune" title="配置成员"></button></div><div id="crew"></div></div>
+  <div id="user"></div>
+</aside>
+<main>
+  <header class="drag">
+    <button id="expand" data-act="collapse" data-icon="panel" title="展开侧栏"></button>
+    <nav id="spaces"><button data-act="space" data-key="work">工作</button><button data-act="space" data-key="group">群聊</button></nav>
+    <button data-act="folder" id="folder"></button>
+    <button data-act="reveal" id="reveal" data-icon="pop" title="在资源管理器中打开项目"></button>
+    <span class="grow"></span>
+    <button data-act="fun" id="fun" role="switch" title="切换人物头像、插画和聊天气泡">聊天视图<span class="switch"></span></button>
+    <button data-act="info" id="info" data-icon="info" title="查看协作详情"></button>
+  </header>
+  <section id="scroll"><div id="log" role="log" aria-label="聊天记录"></div></section>
+  <div id="workspace">
+    <div id="hello">
+      <div id="art"></div>
+      <h1>今天，一起做点什么？</h1>
+      <div id="sub">让 <b>GPT</b> 动手实现，<strong>Gemini</strong> 提供创意和独立审核</div>
+    </div>
+    <div id="live" role="status" aria-live="polite"></div>
+    <div id="composer">
+      <div id="att"></div>
+      <textarea rows="2" spellcheck="false" aria-label="需求" placeholder="说说你的想法，或给团队一个任务…"></textarea>
+      <div id="tools">
+        <button data-act="images" id="addimage" title="添加参考图或运行截图" data-icon="image"></button>
+        <span class="divider"></span>
+        <button data-act="modes" id="mode"></button>
+        <button data-act="preferences" id="pref" title="协作选项" data-icon="tune"></button>
+        <button data-act="models" id="models" title="为 GPT 和 Gemini 选择模型"></button>
+        <span class="grow"></span>
+        <button id="stop" data-act="stop" title="中止本次任务"><i data-icon="stop"></i>停止</button>
+        <button id="send" data-act="send" aria-label="发送" title="Enter 发送，Shift + Enter 换行" data-icon="up"></button>
+      </div>
+      <div id="menu" hidden></div>
+    </div>
+    <div id="suggest">
+      <button data-act="starter" data-key="new"><i data-icon="code"></i>实现新功能</button>
+      <button data-act="starter" data-key="ideas"><i data-icon="star"></i>探索新创意</button>
+      <button data-act="starter" data-key="review"><i data-icon="eye"></i>检查界面效果</button>
+    </div>
+    <div id="hint"></div>
+  </div>
+  <footer id="bottom"></footer>
+</main>
+<dialog id="modal"></dialog>
+<div id="toast" hidden></div>
+</body></html>
