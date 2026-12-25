@@ -68,7 +68,7 @@ const Markdown=(()=>{
     const columns=cells(b);
     return columns.length>1&&columns.length<=20&&cells(a).length===columns.length&&columns.every(v=>/^:?-{3,}:?$/.test(v));
   }
-  function render(text){
+  function render(text,reviewBlocks=true){
     const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
     const blocks=[];
     let blank=false;
@@ -85,6 +85,11 @@ const Markdown=(()=>{
         let start=i;
         while(i<lines.length&&!/^\s{0,3}\x60{3,}\s*$/.test(lines[i]))i++;
         const body=lines.slice(start,i++).join('\n');
+        if(reviewBlocks&&['duo-report','duo-proof'].includes(fence[1])){
+          add(fence[1]==='duo-report'?'<div class="review-prose">'+render(body,false)+'</div>':
+            '<details class="review-proof"><summary>补充核验材料</summary><pre>'+quote(body)+'</pre></details>');
+          continue;
+        }
         add('<pre>'+(fence[1]?'<small>'+quote(fence[1])+'</small>':'')+highlight(body,fence[1])+'</pre>');
         continue;
       }

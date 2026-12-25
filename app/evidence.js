@@ -36,13 +36,22 @@ function stamp(root,rel){
   if(!safe(root,rel))return;
   try{return version(fs.statSync(path.join(root,rel)))}catch{return}
 }
-async function snapshot(root,{baseline=false}={}) {
+// A Desktop or Downloads folder is a container for unrelated projects.
+// Do not recurse, save a broad text baseline, or infer changes elsewhere
+// from another application's writes, even when broad sharing is enabled.
+function sharedRoot(root,known=[]){
+  const base=path.basename(path.resolve(root));
+  return /^(?:Desktop|Downloads|Documents|桌面|下载|文档|我的文档)$/i.test(base)||
+    known.some(p=>p&&!path.relative(path.resolve(root),path.resolve(p)));
+}
+async function snapshot(root,{baseline=false,focused=sharedRoot(root)}={}) {
   const data=new Map(),originals=new Map();
   let incomplete=false,seen=0,bytes=0;
   async function dir(d){
     let list;
     try{list=await fs.promises.readdir(d,{withFileTypes:true})}catch{incomplete=true;return}
     for(const item of list){
+      if(focused&&(!item.isFile()||!preview(item.name)))continue;
       if(++seen>12500){incomplete=true;return}
       if(item.isSymbolicLink()||skip.test(item.name)||sensitive(item.name))continue;
       const p=path.join(d,item.name);
@@ -62,7 +71,7 @@ async function snapshot(root,{baseline=false}={}) {
     }
   }
   await dir(root);
-  return {data,originals,incomplete};
+  return {data,originals,incomplete,focused};
 }
 
 // Keep only successful item-level edits. Turn-wide git diffs may include
@@ -82,7 +91,7 @@ function remember(changes,root,p,event){
   // A rename is a change even if it has no textual hunks.
   const origin=prior?.from||(move?from:'');
   if(move)changes.delete(from);
-  changes.set(rel,{op,from:origin,created,incomplete,
+  changes.set(rel,{op,from:origin,created,incomplete,lastPatch:chunk.length<=maxText?chunk:'',
     patch:patch.length<=maxText?patch:'',overflow:patch.length>maxText||prior?.overflow,
     version:stamp(root,rel)});
   return rel;
@@ -181,7 +190,7 @@ function pack(root,files,images,options={}){
         content='仅路径变更';format='重命名';
       }else{
         if(stat.size>maxText){skipFile(rel,'文件过大且无可用补丁');continue}
-        if(!before||change?.created||(!existed&&!before.incomplete)){
+        if(!before||change?.created||(!existed&&!before.incomplete&&!before.focused)){
           content=fs.readFileSync(p,'utf8');format='新文件';
         }
         else {skipFile(rel,'缺少本轮差异');continue}
@@ -215,9 +224,11 @@ function pack(root,files,images,options={}){
 
 async function collect(root,before,changes,images,settings,hidden=0){
   const files=new Set(changes.keys()),inactive=[],allowed=[];
+  const focused=!!before?.focused;
+  const broad=settings.broad&&!focused;
   let incomplete=!!before?.incomplete;
   if(settings.share&&before){
-    const after=await snapshot(root);
+    const after=await snapshot(root,{focused});
     incomplete||=after.incomplete;
     const moved=new Set([...changes.values()].map(c=>c.from).filter(Boolean));
     for(const [p,v] of after.data){
@@ -226,14 +237,15 @@ async function collect(root,before,changes,images,settings,hidden=0){
     if(!after.incomplete)for(const p of before.data.keys()){
       if(after.data.has(p)||moved.has(p)||changes.has(p))continue;
       files.add(p);
-      if(settings.broad)changes.set(p,{op:'delete'});
+      if(broad)changes.set(p,{op:'delete'});
     }
   }
   for(const f of files){
-    if(settings.share&&(changes.has(f)||preview(f)||settings.broad))allowed.push(f);
+    if(settings.share&&(changes.has(f)||preview(f)||broad))allowed.push(f);
     else inactive.push(f);
   }
-  const proof=pack(root,allowed,images,{changes,before,hidden,inactive,incomplete,broad:settings.broad});
+  const proof=pack(root,allowed,images,{changes,before,hidden,inactive,incomplete,broad});
+  if(focused)proof.coverage.focused=true;
   return {...proof,files:[...files].slice(0,100)};
 }
-module.exports={snapshot,pack,safe,image,scrub,remember,collect,difference};
+module.exports={snapshot,pack,safe,image,scrub,remember,collect,difference,sharedRoot};
