@@ -12,7 +12,8 @@ const {limitFor}=require('./group');
 const {Connections}=require('./connections');
 const {updateEfforts}=require('./effort');
 const {toggleReaction}=require('./reactions');
-const {image}=require('./evidence');
+const {image,sharedRoot}=require('./evidence');
+const {preference,pendingReview}=require('./review');
 const {webUrl}=require('./markdown');
 const qa=!app.isPackaged && process.env.DUO_TEST_DIR;
 if(qa)app.setPath('userData',path.resolve(qa));
@@ -26,7 +27,7 @@ const connections=new Connections(who=>db.settings[who+'Path'],()=>{
 });
 const {links,models}=connections;
 let attachments=new Map();
-const defaults={name:'开发者',gptEfforts:{},aiReactions:true,diagnostics:false,web:'auto',chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
+const defaults={name:'开发者',gptEfforts:{},aiReactions:true,diagnostics:false,web:'auto',chatLimit:8,fun:true,retries:'until',share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
 
 function setup() {
   file=path.join(app.getPath('userData'),'desk.json');
@@ -36,6 +37,7 @@ function setup() {
     catch {fs.renameSync(file,file+'.unreadable-'+Date.now())}
   }
   db={settings:{...defaults,...data.settings},chats:data.chats||[],current:data.current};
+  db.settings.retries=preference(data.settings);
   if(!db.chats.length)db.chats.push(fresh());
   if(!db.chats.some(c=>c.id===db.current))db.current=db.chats[0].id;
   for(const c of db.chats){
@@ -54,9 +56,14 @@ function setup() {
   }
 }
 const current=()=>db.chats.find(c=>c.id===db.current);
+function focusedRoot(folder){
+  return !!folder&&sharedRoot(folder,['home','desktop','documents','downloads'].map(k=>app.getPath(k)));
+}
 function state(){
   const chat=current();
-  return {links,models,settings:db.settings,chat,list:db.chats.map(c=>({id:c.id,title:c.title,mode:c.mode,state:c.state,updated:c.updated,folder:c.folder,archived:c.archived||0})),
+  const previous=!job&&db.settings.share?pendingReview(chat):null;
+  return {links,models,settings:db.settings,chat,focused:focusedRoot(chat.folder),
+    revision:previous?{id:previous.id,references:previous.references}:null,list:db.chats.map(c=>({id:c.id,title:c.title,mode:c.mode,state:c.state,updated:c.updated,folder:c.folder,archived:c.archived||0})),
     diagnostics:db.settings.diagnostics?(reports.get(chat)||[]):[],
     running:job?.chat.id,task:job?.id,active:job?.active||{},version};
 }
@@ -102,7 +109,7 @@ function checkedAttachments(ids) {
 async function handle(cmd,p={}) {
   const c=current();
   if(p.room!==undefined&&p.room!==c.id)throw Error('已切换会话，请重新确认发送对象');
-  if(c.archived&&['send','continue','folder','react'].includes(cmd))throw Error('请先恢复已归档的对话');
+  if(c.archived&&['send','continue','revise','folder','react'].includes(cmd))throw Error('请先恢复已归档的对话');
   switch(cmd){
     case 'get':return state();
     case 'react':toggleReaction(c,p);change(true);return;
@@ -136,7 +143,10 @@ async function handle(cmd,p={}) {
       if(typeof p.share==='boolean')s.share=p.share;
       if(typeof p.broad==='boolean')s.broad=p.broad;
       if(typeof p.progress==='boolean')s.progress=p.progress;
-      if('retries' in p)s.retries=budget(p.retries);
+      if('retries' in p){
+        if(!['until','0','1','2','3',0,1,2,3].includes(p.retries))throw Error('无效的自动返工选项');
+        s.retries=budget(p.retries);s.reviewConfigured=true;
+      }
       if('chatLimit' in p)s.chatLimit=limitFor(p.chatLimit);
       for(const k of ['gemModel','gptModel'])if(typeof p[k]==='string'&&/^[\w.-]{0,80}$/.test(p[k]))s[k]=p[k];
       if(p.resetPhoto)s.photo='';
@@ -189,28 +199,38 @@ async function handle(cmd,p={}) {
     case 'reveal':if(c.folder)await shell.openPath(chooseRoot(c.folder));return;
     case 'stop':if(job?.chat===c)job.stop();return;
     case 'floor':if(job?.chat===c)job.room?.takeFloor();return;
+    case 'revise':
     case 'continue':
     case 'send':{
       const resume=cmd==='continue';
       if(resume&&(job||c.mode!=='group'||!c.messages.some(m=>m.who==='me')))throw Error('当前对话不能继续');
-      const text=resume?'':String(p.text||'').trim();
+      const revision=cmd==='revise'?pendingReview(c):null;
+      if(cmd==='revise'){
+        if(job||!db.settings.share||!revision||p.room!==c.id||revision.id!==p.review)throw Error('当前审核不能继续，请检查任务和共享设置。');
+        revision.note=String(p.note||'').trim();
+        if(revision.note.length>30000)throw Error('补充内容过长');
+        if(c.review?.reason==='decision'&&!revision.note)throw Error('请先补充你的选择。');
+        if(/[@＠](?:GPT|Gemini)\b/i.test(revision.note))throw Error('继续返工会共享补充，请先取消单独点名。');
+      }
+      const text=revision?revision.request:resume?'':String(p.text||'').trim();
       if((!resume&&!text)||text.length>30000)throw Error('请输入不超过 30000 字的需求');
       if(p.task&&job?.id!==p.task)throw Error('刚才的任务已结束，补充未发送。请确认收件人后重发。');
       if(job){
         if(job.chat!==c)throw Error('另一条对话正在工作');
         await job.steer(text,p.to);return;
       }
-      const mode=c.mode==='group'?'group':Object.hasOwn(labels,p.mode)&&p.mode!=='group'?p.mode:'duo';
+      const mode=revision?c.mode:c.mode==='group'?'group':Object.hasOwn(labels,p.mode)&&p.mode!=='group'?p.mode:'duo';
       if(mode!=='gem'&&mode!=='group') {
         if(!c.folder)throw Error('请先选择项目文件夹');
         chooseRoot(c.folder);
       }
       const images=checkedAttachments(p.images||[]);
+      if(revision&&images.length<revision.references)throw Error('请重新附上原来的 '+revision.references+' 张参考图，再继续返工。');
       firstTitle(c,text);
       front(db,c);
-      job=new Work(c,{...db.settings,social:mode==='group',checkClient:(who,f)=>connections.forTask(who,f)},change);
+      job=new Work(c,{...db.settings,focused:focusedRoot(c.folder),social:mode==='group',checkClient:(who,f)=>connections.forTask(who,f)},change);
       if(db.settings.diagnostics)reports.set(c,job.diagnostics);
-      job.start({mode,text,images,resume}).finally(()=>{
+      job.start({mode,text,images,resume,revision}).finally(()=>{
         store.mark(c);job=null;change(true);store.flush();
       });
       for(const id of p.images||[])attachments.delete(id);

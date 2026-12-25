@@ -64,6 +64,35 @@ function liveRoom(c,live){
   const reason=endings[f.reason]||'';
   return `<span class="turn-note">${reason?escape(reason):''}</span><button class="resume-chat" data-act="continue" title="从上次发言处接着聊，使用当前模型">${icon('retry',15)}继续聊</button>`;
 }
+function revisionBar(){
+  const panel=$('#reviewNext'),r=data?.revision;
+  panel.hidden=!r||!!data.running||!['duo','blind'].includes(mode)||!!data.chat.archived;
+  if(panel.hidden)return;
+  const note=field.value.trim();
+  const direct=Mentions.target()||/[@＠](?:GPT|Gemini)\b/i.test(note);
+  const reason=data.chat.review?.reason;
+  const message=direct?'继续返工会共享补充，请先取消单独点名':
+    images.length<r.references?'请重新附上 '+r.references+' 张参考图':
+    note?'这条补充将交给 GPT 和 Gemini':
+    reason==='decision'?'先在下方补充你的选择，再继续复审':'可从 Gemini 上次的审核意见继续';
+  panel.querySelector('span').textContent=message;
+  const button=panel.querySelector('button');
+  button.disabled=busy||!!direct||images.length<r.references||(!note&&reason==='decision');
+  button.innerHTML=icon('retry',14)+(note?'补充并继续返工':'继续返工');
+}
+async function revise(){
+  if(!data.revision||data.running||busy||$('#reviewNext button').disabled)return;
+  const room=id,review=data.revision.id,input=field.value,ids=images.map(x=>x.id);
+  busy=true;menu.hidden=true;controls();
+  try{
+    await call('revise',{room,review,note:input,images:ids});
+    if(id===room&&field.value===input){
+      Mentions.reset(true);field.value='';images=images.filter(x=>!ids.includes(x.id));fit();
+    }else if(drafts[room]?.input===input)delete drafts[room];
+    paint(await call('get'));
+  }finally{busy=false;controls()}
+}
+field.addEventListener('input',revisionBar);
 function controls(){
   const c=data.chat,s=data.settings,live=inChat(),social=mode==='group';
   // A private draft never turns into a shared instruction as stages change.
@@ -113,10 +142,17 @@ function controls(){
   $('#mode').innerHTML=live?icon('pair',17)+roles[to]+icon('down',14):icon(options[mode][1],17)+options[mode][0]+icon('down',14);
   $('#att').innerHTML=images.map((i,k)=>`<button data-act="unattach" data-key="${k}">${icon('image',14)}<span class="cut">${escape(i.name)}</span>${icon('close',13)}</button>`).join('');
   $('#live').innerHTML=social?liveRoom(c,live):live?(Object.entries(data.active).map(([w,tag])=>`<span>${avatar(w)}<b>${roles[w]}</b><em class="cut">${escape(c.activity[w]||tag)}</em><i class="dot on busy"></i></span>`).join('')||'<span>正在整理项目材料…</span>'):'';
-  const help=social?'可以指定谁先说 · @ 点名单独回复 · 群聊无需项目目录':mode==='gem'?'仅发送你的文字、对话背景和附件，不读取项目目录':mode==='gpt'?'GPT 可修改项目文件，保留原始版本便于回滚':(s.share?'盲审会向 Gemini 发送改动片段与预览图':'仅共享需求与手动附件，不发送项目文件')+' · 最多返工 '+s.retries+' 轮';
+  const help=social?'可以指定谁先说 · @ 点名单独回复 · 群聊无需项目目录':mode==='gem'?'仅发送你的文字、对话背景和附件，不读取项目目录':mode==='gpt'?'GPT 可修改项目文件，保留原始版本便于回滚' :s.share?
+    (data.focused?'仅送审本次编辑、专用预览及标记的正文':'共享本轮改动与审核材料')+' · '+(s.retries==='until'?'自动返工直到通过':s.retries?'最多返工 '+s.retries+' 轮':'只审核，不返工'):
+    '仅共享共同需求与手动附件，不能自动验收';
+  revisionBar();
   $('#bottom').textContent=help;
   const tip=social && c.messages.length?'输入 @ 或右键头像点名 · 停下来后可以点「继续聊」':help;
   $('#hint').textContent=live?(social?(c.group?.takeFloor?'这次发完就等你回应':c.group?.queued?'当前成员发完后会先回应你的插话':'可以随时插话 · 点「说完等我」让当前成员发完后暂停'):'共同补充会用于后续盲审 · 选择单个成员可限定接收人'):tip;
+  if(live&&!social&&c.review?.round){
+    const stage=c.review.stage==='fix'?'GPT 修改与补证':c.review.stage==='check'?'Gemini 独立复审':'整理本轮材料';
+    $('#hint').textContent='第 '+c.review.round+' 轮 · '+stage+' · 可随时停止';
+  }
   if(direct&&!other){
     const message=social?'只有 '+roles[direct]+' 会回复 · 群里都能看到这条消息':live?(data.active[direct]?'仅补充给 '+roles[direct]+' · 项目改动仍按共享设置送审':roles[direct]+' 当前不在工作，未切换收件人'):
       direct==='gpt'?'本次仅 GPT · 可以修改所选项目文件':'本次仅 Gemini · 不读取项目文件';
@@ -169,7 +205,10 @@ function messages(changed){
     const webKey=m.web&&JSON.stringify(m.web);
     if(el.webKey===webKey&&el.raw===m.text&&el.tag===m.tag&&el.photo===data.settings.photo&&el.name===data.settings.name){Reactions.sync(el,m);continue}
     el.webKey=webKey;el.raw=m.text;el.tag=m.tag;el.photo=data.settings.photo;el.name=data.settings.name;
-    if(m.who==='sys'){el.className='sys '+(m.tag||'');el.textContent=m.text;continue}
+    if(m.who==='sys'){
+      el.className='sys '+(m.tag||'')+(m.tag==='result'&&m.text==='待确认'?' pending':'');
+      el.textContent=m.text;continue;
+    }
     const who=m.who;
     el.dataset.message=m.id||'';
     el.reactionKey=null;
@@ -316,12 +355,12 @@ function settings(){
 }
 function preferences(){
   const s=data.settings;
-  open('协作选项',`<div class="line">自动返工上限<span class="grow"></span><select id="rounds">${[0,1,2,3].map(n=>`<option value="${n}" ${s.retries===n?'selected':''}>${n?n+' 轮':'不自动返工'}</option>`).join('')}</select></div>
-    <p>Gemini 独立审核后，明确要求修改时才会返工。遇到分歧或材料不足会停下来交给你判断。</p>
+  open('协作选项',`<div class="line"><b>审核与返工</b><span class="grow"></span><select id="rounds" aria-label="返工方式">${['until',0,1,2,3].map(n=>`<option value="${n}" ${s.retries===n?'selected':''}>${n==='until'?'直到审核通过':n?'最多返工 '+n+' 轮':'只审核，不返工'}</option>`).join('')}</select></div>
+    <p>GPT 按意见修改或补证，Gemini 在新会话里复审。每轮都会使用订阅额度。遇到必须由你决定的问题或反复没有新材料时会暂停。运行中可随时停止。</p>
     <div class="sheet"><div class="line"><label><input type="checkbox" id="share" ${s.share?'checked':''}>向 Gemini 共享本轮变更</label></div>
-    <p>默认共享 GPT 报告成功的文件差异、新文件与图片，以及本轮更新的 duo-review-* 预览图。过滤无法识别所有机密，涉及敏感项目时请关闭共享。</p>
+    <p>共享 GPT 报告的改动、本轮专用预览和标记的文字交付或核验材料。过滤无法识别所有机密，涉密项目请关闭共享。</p>
     <div class="line"><label><input type="checkbox" id="broad" ${s.broad?'checked':''}>包括本轮其他文件变更</label></div>
-    <p>启用后会在内存中保存有限的任务前文本，比较脚本产生的改动。也可能包含其他程序同时修改的文件。</p>
+    <p>启用后会在内存中暂存有限的任务前文本。可能包含其他程序同时修改的文件。直接选择桌面、文档、下载或用户主目录时，此项不生效。</p>
     <div class="line"><label><input type="checkbox" id="progress" ${s.progress?'checked':''}>创意阶段同步 GPT 的文件进度</label></div>
     <p>共享开启时，文件名会排队等待 Gemini 回复后送达，可能多用一次订阅请求。盲审始终使用新会话。</p></div>
     <p>关闭文件共享后仍会发送共同需求和手动附图。没有可审成品时会停在「待确认」。</p>
@@ -348,7 +387,7 @@ function coverage(c){
   const rows=a.entries||[];
   const count=(a.sent||0)+(a.skipped||0)-(a.hidden||0);
   const pending=a.delivery==='pending',failed=a.delivery==='unconfirmed',ack=!pending&&!failed;
-  const notes=[!a.sent&&'本轮没有可独立检查的成品',
+  const notes=[a.focused&&'仅检查任务明确编辑的文件、专用预览及标记的正文，不扫描其他子文件夹',!a.sent&&'本轮没有可独立检查的成品',
     pending&&'正在等待 Gemini 回复',failed&&'未收到完整回复，无法确认送审结果',
     a.sent&&!a.complete&&'审核范围不完整，请结合下方清单确认结果',
     a.references&&('另有 '+a.references+' 张手动参考图，不计入成品'),
@@ -464,6 +503,7 @@ async function action(k,v){
       if(field.value.trim()){field.focus();toast('已保留当前草稿，清空后可以填入示例');return}
       [mode,field.value]=starters[v];controls();fit();field.focus();return;
     }
+    case 'revise':return revise();
     case 'send':return send();
     case 'settings':return settings();
     case 'gemHelp':settings();$('#cli-gem').closest('.sheet').scrollIntoView({block:'nearest'});return;

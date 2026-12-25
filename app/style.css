@@ -280,3 +280,12 @@ body.archived #bottom{display:none}
 .web-badge.pending{background:#faf1df;color:#805e28}
 @media(max-width:1070px){body:not(.social) #webMode span{display:none}.social #models{max-width:45%}}
 @media(max-height:690px){#menu[data-type=webModes]{bottom:50px}#menu[data-type=webModes] button{padding:7px 9px}}
+.sys.result.pending{color:#8b5a1a}
+#reviewNext{display:flex;align-items:center;gap:12px;margin:4px 0 9px;font-size:12.5px;color:#775525;line-height:1.6}
+#reviewNext button{margin-left:auto;white-space:nowrap;flex:none;border:1px solid #cde3d7;background:var(--mint);color:var(--green);font-weight:550;padding:6px 12px;gap:6px;border-radius:16px}
+#reviewNext button:hover{background:#d8ede1}
+#reviewNext button:disabled{opacity:.55}
+.review-prose{white-space:pre-wrap;overflow-wrap:anywhere}
+.review-proof{margin:6px 0}
+.review-proof summary{cursor:pointer;color:#356554;font-weight:550;font-size:13px}
+#rounds{min-width:146px}
