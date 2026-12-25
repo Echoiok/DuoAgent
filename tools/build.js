@@ -16,6 +16,9 @@ const icons=res.Resource.IconGroupEntry.fromEntries(resources.entries);
 for(const g of icons)res.Resource.IconGroupEntry.replaceIconsForResource(resources.entries,g.id,g.lang,icon.icons.map(i=>i.data));
 const meta=require('../package.json');
 for(const vi of res.Resource.VersionInfo.fromEntries(resources.entries)){
+  // Keep Windows' numeric version fields in sync with the displayed text.
+  vi.setFileVersion(meta.version);
+  vi.setProductVersion(meta.version);
   for(const lang of vi.getAllLanguagesForStringValues()){
     vi.setStringValues(lang,{FileDescription:'DuoAgent',ProductName:'DuoAgent',OriginalFilename:'DuoAgent.exe',InternalName:'DuoAgent',CompanyName:'DuoAgent',ProductVersion:meta.version,FileVersion:meta.version});
   }
@@ -27,4 +30,5 @@ fs.writeFileSync(path.join(out,'DuoAgent.ico'),ico);
 fs.cpSync(path.join(root,'app'),path.join(appDir,'app'),{recursive:true,filter:f=>path.basename(f)!=='dragon.png'});
 fs.writeFileSync(path.join(appDir,'package.json'),JSON.stringify({name:meta.name,productName:meta.productName,version:meta.version,main:meta.main}));
 if(fs.existsSync(path.join(root,'README.md')))fs.copyFileSync(path.join(root,'README.md'),path.join(out,'使用说明.md'));
+if(fs.existsSync(path.join(root,'CHANGELOG.md')))fs.copyFileSync(path.join(root,'CHANGELOG.md'),path.join(out,'CHANGELOG.md'));
 console.log('Packaged',out);
