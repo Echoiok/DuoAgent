@@ -8,9 +8,15 @@ const temp=process.env.DUO_TEST_DIR;
 assert.equal(path.dirname(temp),path.resolve('.qa'));
 assert.ok(path.basename(temp).startsWith('room-ui-'));
 const {setTimeout:wait}=require('node:timers/promises');
+// Never read or overwrite the user's clipboard or launch an external page.
+const {clipboard,shell}=require('electron');
+clipboard.writeText=value=>fs.writeFileSync(path.join(temp,'copied.txt'),value);
+shell.openExternal=async url=>fs.writeFileSync(path.join(temp,'opened.txt'),url);
 const rpc=require('../app/rpc');
-rpc.status=async()=>({ok:true,label:'测试登录'});
-rpc.catalog=async()=>[];
+const clientFile=path.join(temp,'clients.json');
+const clients=()=>fs.existsSync(clientFile)?JSON.parse(fs.readFileSync(clientFile,'utf8')):{};
+rpc.status=async who=>clients()[who]?.status||{ok:true,label:'测试登录'};
+rpc.catalog=async who=>clients()[who]?.catalog||[];
 const providers=require('../app/agents');
 const recorded=JSON.parse(fs.readFileSync(path.join(temp,'turns.json'),'utf8'));
 let run=0;
@@ -24,8 +30,8 @@ function member(name){
       const part=recorded[idx];
       if(part){
         assert.equal(name,part.who);
-        if(idx>0)assert.ok(text.includes('"text":"结束了"'));
-        return JSON.stringify({messages:part.messages,next:part.next});
+        if(idx>0&&!part.start)assert.ok(text.includes('"text":"结束了"'));
+        return JSON.stringify({messages:part.messages,next:part.next,reaction:part.reaction});
       }
       return JSON.stringify({messages:['这次先聊第一个点。','然后是第二个点。','你怎么想？'],next:'peer'});
     }

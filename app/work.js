@@ -7,8 +7,8 @@ const {GroupChat}=require('./group');
 const labels={group:'群聊',duo:'双人协作',blind:'独立盲审',gpt:'仅 GPT',gem:'仅 Gemini'};
 const roles={gpt:'GPT',gem:'Gemini'};
 const workVoice={
-  gpt:'和开发者说话时沉稳、简练、有主见。像个让人放心的大姐姐，先说清他最在意的结果，有风险就说具体，拿不准就直说。不要扮演头像角色或自称姐姐，不必寒暄和重复需求。',
-  gem:'和开发者说话自然、有自己的看法。可以轻松一点，用具体的场景或细节把想法讲活，别套模板、硬夸或刻意卖萌。审核时只说证据支持的内容。'
+  gpt:'和开发者说话时沉稳、简练、有主见。像个让人放心的大姐姐，先说清他最在意的结果，有风险就说具体，拿不准就直说。不要扮演头像角色或自称姐姐，不必寒暄和重复需求。用实际改动和验证结果说话，删掉放在哪个项目都适用的套话。',
+  gem:'和开发者说话自然、有自己的看法。可以轻松一点，用具体的场景或细节把想法讲活，别套模板、硬夸或刻意卖萌。审核时讲清哪里会出问题和实际影响，证据不够就说还缺什么，别凑条数。'
 };
 const budget=(n)=>Math.max(0,Math.min(3,parseInt(n,10)||0));
 function verdict(text) {
@@ -47,6 +47,11 @@ class Work {
   }
   log(who,event,value,key) {
     if(this.cancel)return;
+    if(event==='effort'){
+      this.chat.gptEffort=value;
+      this.chat.effortFallback=!!key;
+      this.emit();return;
+    }
     // Group replies are assembled to completion off-screen by the adapters.
     if(this.room && event!=='usage' && event!=='model')return;
     if(event==='model')this.chat.models[who]=value;
@@ -160,7 +165,7 @@ class Work {
     this.partial={};this.base={};this.turn={};
     const c=this.chat;
     const history=c.messages.filter(m=>m.who!=='sys').slice(-12).map(m=>(roles[m.who]||'用户')+' '+m.text).join('\n').slice(-8500);
-    c.models={};c.files=[];c.activity={};c.state='工作中';c.updated=Date.now();c.mode=mode;c.usage=this.usage;
+    c.models={};c.gptEffort='';c.effortFallback=false;c.files=[];c.activity={};c.state='工作中';c.updated=Date.now();c.mode=mode;c.usage=this.usage;
     if(mode==='group') {
       this.settings={...this.settings,social:true};
       this.room=new GroupChat(this);

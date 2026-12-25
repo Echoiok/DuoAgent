@@ -1,9 +1,13 @@
 'use strict';
-const {app,BrowserWindow,ipcMain,dialog,nativeImage,shell,session}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,nativeImage,shell,session,clipboard}=require('electron');
+const CliSetup=require('./cli-setup');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const {Work,labels,budget}=require('./work');
+const {version}=require('../package.json');
 const {limitFor}=require('./group');
 const {Connections}=require('./connections');
+const {updateEfforts}=require('./effort');
+const {toggleReaction}=require('./reactions');
 const {image}=require('./evidence');
 const qa=!app.isPackaged && process.env.DUO_TEST_DIR;
 if(qa)app.setPath('userData',path.resolve(qa));
@@ -15,7 +19,7 @@ const connections=new Connections(who=>db.settings[who+'Path'],()=>{
 });
 const {links,models}=connections;
 let attachments=new Map();
-const defaults={name:'开发者',chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
+const defaults={name:'开发者',gptEfforts:{},aiReactions:true,chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
 const fresh=(folder='')=>({id:randomUUID(),folder,title:'新对话',updated:Date.now(),messages:[],models:{},mode:'duo',state:'',usage:{},activity:{},files:[]});
 function setup() {
   file=path.join(app.getPath('userData'),'desk.json');
@@ -39,7 +43,7 @@ function save(){
 }
 function state() {
   return {links,models,settings:db.settings,chat:current(),list:db.chats.map(c=>({id:c.id,title:c.title,mode:c.mode,state:c.state,updated:c.updated,folder:c.folder})),
-    running:job?.chat.id,active:job?.active||{},version:app.getVersion()};
+    running:job?.chat.id,active:job?.active||{},version};
 }
 function change(immediate=false){
   if(!saveTimer)saveTimer=setTimeout(save,480);
@@ -81,6 +85,7 @@ async function handle(cmd,p={}) {
   const c=current();
   switch(cmd){
     case 'get':return state();
+    case 'react':toggleReaction(c,p);change(true);return;
     case 'probe':await connections.refresh();return;
     case 'select': {
       if(!db.chats.some(x=>x.id===p.id))throw Error('记录不存在');
@@ -107,6 +112,8 @@ async function handle(cmd,p={}) {
     }
     case 'settings': {
       const s=db.settings;
+      if(p.gptEfforts)s.gptEfforts=updateEfforts(s.gptEfforts,p.gptEfforts,models.gpt);
+      if(typeof p.aiReactions==='boolean')s.aiReactions=p.aiReactions;
       if(typeof p.fun==='boolean')s.fun=p.fun;
       if(typeof p.name==='string')s.name=p.name.trim().slice(0,22)||'开发者';
       if(typeof p.share==='boolean')s.share=p.share;
@@ -118,6 +125,8 @@ async function handle(cmd,p={}) {
       if(p.resetPhoto)s.photo='';
       break;
     }
+    case 'copySetup':return clipboard.writeText(CliSetup.command(links.gem,p.type));
+    case 'agyGuide':return shell.openExternal('https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli');
     case 'cli':{
       if(!['gpt','gem'].includes(p.who))throw Error('未知成员');
       const name=p.who==='gpt'?'codex.exe':'agy.exe';

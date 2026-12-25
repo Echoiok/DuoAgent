@@ -35,6 +35,7 @@ async function test() {
     // Reproduce opening settings while the startup login checks are in flight.
     await page.locator('#user button').evaluate(button=>button.click());
     assert.doesNotMatch(await page.locator('#modal').innerText(),/未找到/);
+    assert.ok((await page.innerText('#modal h2')).includes('v'+require('../package.json').version));
     await page.fill('#myname','还没保存的昵称');
     await page.fill('#gemModel','custom-test');
     await page.waitForFunction(()=>['gpt','gem'].every(w=>document.querySelector('#cli-'+w)?.textContent.includes('已登录')),null,{timeout:28000});
@@ -79,10 +80,19 @@ async function test() {
     }
     await page.selectOption('#pick-gem',{index:1});
     const picked=await page.inputValue('#pick-gem');
+    const adjustable=await page.evaluate(()=>data.models.gpt.find(m=>m.efforts.length>1));
+    if(adjustable){
+      await page.selectOption('#pick-gpt',adjustable.id);
+      assert.equal(await page.locator('#steps button').count(),adjustable.efforts.length);
+      await page.press('#effort','End');
+      assert.equal(await page.inputValue('#effort'),String(adjustable.efforts.length-1));
+      await capture('slider');
+    }
     await btn('refreshModels').click();
     await page.waitForFunction(()=>Object.values(data.links).some(l=>l.checking||l.loading));
     await page.waitForFunction(()=>Object.values(data.links).every(l=>l.ok&&!l.loading),null,{timeout:55000});
     assert.equal(await page.inputValue('#pick-gem'),picked);
+    if(adjustable)assert.equal(await page.inputValue('#effort'),String(adjustable.efforts.length-1));
     assert.equal(await page.locator('#modal').isVisible(),true);
     await btn('dismiss').click();
     console.log('Live status, model catalog refresh and unsaved edits PASS');

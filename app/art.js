@@ -1,5 +1,7 @@
 'use strict';
 const paths={
+  like:'M7 10H3v11h4Zm0 0 4-5c.5-.7.8-2 .8-3 2.9 0 3.5 2.3 3 4.5L14 9h5a2 2 0 0 1 2 2.4l-1.5 7.8a2.3 2.3 0 0 1-2.3 1.8H7',
+  smile:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8.5 10h.1m6.8 0h.1M8.5 14.5q3.5 4 7 0',
   plus:'M12 5v14M5 12h14',down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',up:'M12 20V4m-7 7 7-7 7 7',close:'m6 6 12 12M6 18 18 6',
   panel:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16',
   chat:'M21 12a9 8 0 0 1-9 8 9 8 0 0 1-4-.8L3 21l1.3-4.8A9 8 0 1 1 21 12Z',
@@ -30,7 +32,7 @@ me:`<g stroke="#4b372d" stroke-width="2.35" stroke-linejoin="round" stroke-linec
 <path fill="none" stroke="#4c4339" d="M45 51a11 10.5 0 1 1-22 0 11 10.5 0 1 1 22 0Zm28 0a11 10.5 0 1 1-22 0 11 10.5 0 1 1 22 0Zm-28-1h6m-28 0-5-2m55 2 4-2"/>
 <path stroke="#f39279" stroke-width="3" d="M25 63h5m36 0h5"/><path stroke="#fff1cf" d="M42 86v6m12-6v6"/></g>`};
 function avatar(w,photo=''){
-  if(w==='gpt'||w==='gem')return `<span class="av ${w}"><img src="${w==='gpt'?'gpt':'gemini'}.png" alt=""></span>`;
+  if(w==='gpt'||w==='gem')return `<span class="av ${w}" title="右键 @${w==='gpt'?'GPT':'Gemini'}"><img draggable="false" src="${w==='gpt'?'gpt':'gemini'}.png" alt=""></span>`;
   return `<span class="av ${w}">${w==='me'&&photo?`<img src="${photo}" alt="">`:`<svg viewBox="0 0 96 94" aria-hidden="true">${faces[w]}</svg>`}</span>`;
 }
 function portrait(photo){

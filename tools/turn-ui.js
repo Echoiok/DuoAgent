@@ -29,6 +29,11 @@ async function run(){
   const el=await _electron.launch({executablePath:require('electron'),args:[path.resolve('tools/room-harness.js')],env,timeout:25000});
   const page=await el.firstWindow(),errors=[];
   try{
+    if(process.argv.includes('--hidden'))await el.evaluate(({BrowserWindow})=>{
+      const win=BrowserWindow.getAllWindows()[0];
+      win.webContents.setBackgroundThrottling(false);
+      win.setOpacity(0);win.setSkipTaskbar(true);win.setIgnoreMouseEvents(true);win.setFocusable(false);
+    });
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(8000);
     assert.equal(await el.evaluate(({app})=>app.getPath('userData')),temp);

@@ -6,7 +6,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DuoAgent</title>
 <link rel="stylesheet" href="./style.css">
-<script defer src="art.js"></script><script defer src="desk.js"></script>
+<script defer src="cli-setup.js"></script>
+<script defer src="chat-tools.js"></script><script defer src="art.js"></script>
+<script defer src="model-picker.js"></script><script defer src="mentions.js"></script><script defer src="reaction-ui.js"></script><script defer src="desk.js"></script>
 </head>
 <body>
 <aside id="rail">
@@ -35,10 +37,12 @@
       <h1>今天，一起做点什么？</h1>
       <div id="sub">让 <b>GPT</b> 动手实现，<strong>Gemini</strong> 提供创意和独立审核</div>
     </div>
+    <button id="gemHelp" data-act="gemHelp" hidden></button>
     <div id="live" role="status" aria-live="polite"></div>
     <div id="composer">
       <div id="att"></div>
-      <textarea rows="2" spellcheck="false" aria-label="需求" placeholder="说说你的想法，或给团队一个任务…"></textarea>
+      <div id="mentions" role="listbox" aria-label="选择点名的成员" hidden></div>
+      <textarea aria-autocomplete="list" aria-controls="mentions" rows="2" spellcheck="false" aria-label="需求" placeholder="说说你的想法，或给团队一个任务…"></textarea>
       <div id="tools">
         <button data-act="images" id="addimage" title="添加参考图或运行截图" data-icon="image"></button>
         <span class="divider"></span>
@@ -60,6 +64,7 @@
   </div>
   <footer id="bottom"></footer>
 </main>
+<div id="reactions" role="group" aria-label="选择表情" hidden></div>
 <dialog id="modal"></dialog>
 <div id="toast" hidden></div>
 </body></html>

@@ -33,7 +33,7 @@ function fixture(responses,options={}){
     };
   }
   let rendered=chat.messages.length;
-  const job=new Work(chat,{name:'小明',chatLimit:options.limit},()=>{
+  const job=new Work(chat,{name:'小明',chatLimit:options.limit,aiReactions:options.aiReactions},()=>{
     while(rendered<chat.messages.length){
       const m=chat.messages[rendered++];events.push('post '+m.text);
       options.onPost?.(m,job);
@@ -228,4 +228,38 @@ test('Each speaker keeps their own voice on later handoffs without reviving an a
   assert.match(f.invocations[0].prompt,/以前的头像玩笑/);
   assert.match(f.invocations[0].prompt,/旧消息只作背景/);
   assert.ok(chat.messages.every(m=>!m.text.includes('头像只是图案')));
+});
+
+test('A reaction travels through the same turn, updates the right person and costs no additional prompt',async()=>{
+  const response=(to,next='done')=>JSON.stringify({messages:['少算了一次。'],next,reaction:{to,emoji:'👍',kind:'correction'}});
+  const f=fixture([response(1,'peer'),response(2)]);
+  await f.start('少算了一个月，全年是 360 元。');
+  assert.equal(f.invocations.length,2);
+  assert.deepEqual(f.chat.messages[0].reactions,{gpt:'👍'});
+  assert.equal(f.chat.messages[1].delivery.reactedTo,f.chat.messages[0].id);
+  assert.equal(f.chat.messages[1].reactions,undefined);
+  assert.match(f.invocations[0].prompt,/"ref":1/);
+  assert.match(f.invocations[1].prompt,/GPT👍/);
+  assert.doesNotMatch(f.invocations[1].prompt,/"ref":/);
+  const g=fixture([result('按 11 个月计算就是 330 元。'),response(2)]);
+  await g.start('那么年费到底是多少？');
+  assert.deepEqual(g.chat.messages[1].reactions,{gem:'👍'});
+  const h=fixture([response(1)],{aiReactions:false});
+  await h.start('我想应该是 12 个月。');
+  assert.equal(h.chat.messages[0].reactions,undefined);
+  assert.doesNotMatch(h.invocations[0].prompt,/"ref":/);
+});
+test('Cancelled, pruned and late messages cannot receive a speculative reaction',async()=>{
+  const reply=JSON.stringify({messages:['等一下','算上这笔才对。'],next:'done',reaction:{to:1,emoji:'💡',kind:'insight'}});
+  const f=fixture([reply],{onPost:(m,j)=>{if(m.part===1)setImmediate(()=>j.stop())}});
+  await f.start('你忘记十二月了。');
+  assert.equal(f.chat.messages[0].reactions,undefined);
+  const chat={mode:'group',folder:'',messages:[{id:'old',who:'gem',text:'旧内容'}]};
+  const g=fixture([reply],{chat});
+  await g.start('重要'.repeat(7000));
+  assert.equal(chat.messages[0].reactions,undefined);
+  assert.doesNotMatch(g.invocations[0].prompt,/"ref":1\b/);
+  const h=fixture([JSON.stringify({messages:['按你说的改。'],next:'done',reaction:{to:2,emoji:'👍',kind:'correction'}}),result('看到了','done')],{onPost:(m,j)=>{if(m.text==='按你说的改。')j.steer('再加一个月的费用')}});
+  await h.start('这儿少了两项。');
+  assert.ok(h.chat.messages.every(m=>!m.reactions));
 });

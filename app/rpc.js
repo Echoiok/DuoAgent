@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {spawn, execFile} = require('node:child_process');
+const {listGPT}=require('./effort');
 const {createInterface} = require('node:readline');
 const {promisify,stripVTControlCharacters} = require('node:util');
 const run = promisify(execFile);
@@ -64,12 +65,13 @@ async function status(who,override,{find=locate,execute=run,pause=wait}={}) {
       const output=cliText(s).replace(/\s+/g,' ');
       const loggedOut=/\b(?:not (?:signed|logged) in|(?:signed|logged) out|unauthenticated)\b/i.test(output);
       const ok=!loggedOut && (who==='gpt'?/ChatGPT/i.test(output):/Google OAuth/i.test(output));
-      return {file,version,ok,label:ok?'已登录':'请使用订阅登录'};
+      return {file,version,ok,label:ok?'已登录':loggedOut?'尚未登录':'请使用订阅登录'};
     }catch(e){
       if(e.code==='ENOENT' && (delay<1200 || !find(who,override)))continue;
       const busy=['EACCES','EPERM','EBUSY','ETXTBSY'].includes(e.code);
       if(busy && delay<1200)continue;
-      const label=e.killed?'检测超时':busy?'程序暂时无法启动':typeof e.code==='number'?'请检查登录':'启动失败';
+      const unsupported=/unknown (?:flag|command)|flag provided but not defined/i.test(cliText(e));
+      const label=e.killed?'检测超时':busy?'程序暂时无法启动':unsupported?'请更新 CLI':who==='gem'&&e.code===1?'尚未登录':typeof e.code==='number'?'请检查登录':'启动失败';
       return {file,ok:false,label};
     }
   }
@@ -155,8 +157,7 @@ async function catalog(who,link) {
   const rpc=new Rpc(link.file,['app-server','--stdio'],os.tmpdir());
   try{
     await initCodex(rpc);
-    const r=await rpc.ask('model/list',{},20000);
-    return r.data.filter(m=>m.model?.startsWith('gpt-')).map(m=>({id:m.model,name:m.displayName||m.model,default:m.isDefault}));
+    return await listGPT(rpc);
   } finally {rpc.close()}
 }
 module.exports={locate,status,Rpc,initCodex,initAgy,env,catalog};

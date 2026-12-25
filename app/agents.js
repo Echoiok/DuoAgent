@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {Rpc,initCodex,initAgy,status}=require('./rpc');
+const {turnEffort}=require('./effort');
 const deadline=45*60*1000;
 const mime={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'};
 function cleanError(s) {
@@ -13,6 +14,8 @@ async function clientFile(who,settings) {
   const s=await check(who,settings[who+'Path']);
   if(!s.ok) {
     const member=who==='gpt'?'GPT':'Gemini';
+    if(who==='gem'&&!s.file&&s.label.includes('未找到'))throw Error('Gemini · 未找到 agy.exe。请点左侧 Gemini，按指引安装 Antigravity CLI 或指定已有程序。');
+    if(who==='gem'&&s.file&&s.label.includes('登录'))throw Error('Gemini · '+s.label+'。点左侧 Gemini，使用 agy login 登录后重新检测。');
     throw Error(member+' · '+s.label+'。请到设置里重新检测'+(s.file?'。':'，或指定官方程序位置。'));
   }
   return s.file;
@@ -33,6 +36,8 @@ class Codex {
     const r=await rpc.ask('thread/start',opt,90000);
     this.thread=r.thread.id;
     this.log('model',r.model);
+    this.effort=await turnEffort(rpc,this.settings,r.model).catch(()=>undefined);
+    this.log('effort',this.effort||r.reasoningEffort||'',!!this.settings.gptEfforts?.[this.settings.gptModel]&&!this.effort);
   }
   event(method,p) {
     if(p.threadId && this.thread && p.threadId!==this.thread)return;
@@ -91,7 +96,7 @@ class Codex {
     return new Promise((resolve,reject)=>{
       this.done={resolve,reject};
       this.timer=setTimeout(()=>this.finish(Error('GPT 等待超时')),deadline);
-      this.rpc.ask('turn/start',{threadId:this.thread,input},90000).then(r=>{
+      this.rpc.ask('turn/start',{threadId:this.thread,input,...(this.effort?{effort:this.effort}:{})},90000).then(r=>{
         if(this.done) this.turn=r.turn.id;
       }).catch(e=>this.finish(e));
     });
