@@ -4,7 +4,7 @@ DuoAgent 是一款 Windows x64 桌面应用，把 Codex 和 Google Antigravity �
 
 [下载 Windows x64 版](https://github.com/Echoiok/DuoAgent/releases/latest) · [安装与登录](#下载与准备) · [找不到 agy.exe？](#第一次使用-gemini) · [从源码运行](#从源码运行)
 
-**v0.3.1**　右键左侧对话，或点击旁边的 `···`，可以改名、归档、恢复和删除。右上角的「协作详情」可以查看哪些文件送审了、哪些只审了一部分。[查看更新记录](CHANGELOG.md)
+**v0.3.2**　GPT 和 Gemini 都能按需搜索网页。输入框下方可切换[联网偏好](#网页搜索)，回复旁能查看搜索记录。下载完整源码后也可以直接双击 `启动 DuoAgent.cmd`。[查看更新记录](CHANGELOG.md)
 
 ## 实机展示
 
@@ -80,6 +80,18 @@ agy login --status
 4. 选择模式并发送一条需求。Enter 发送，Shift + Enter 换行。图像按钮支持 PNG、JPG 和 WebP，最多 4 张，合计不超过 12 MB。
 5. 执行中可以给当前工作的成员补充要求。左侧的成员显示状态，右上角的信息按钮显示最近一次任务使用的模型、CLI 报告的 token 数和检测到的文件变更。点「停止」会中断当前任务，保留已经写入的改动。
 
+## 网页搜索
+
+点输入框下方的地球按钮，工作和群聊共用一个选择，从下一次发起对话或任务时生效。可以在群里试试「@Gemini 请联网查 Python 3.13.2 的发布日期，给我官网链接」。
+
+- **按需联网**　默认选项。需要新资料或明确要求查证时使用内置搜索，普通聊天可直接回答。
+- **优先联网**　让首位接到新问题的成员优先搜索公开资料。后续接话按需查证。要求不要联网时优先尊重该要求。
+- **关闭搜索**　禁用 Codex 的内置网页搜索，同时明确要求 Gemini 不搜索。反重力 CLI 的这项限制依靠对话指令。这个选项不能断开系统网络，使用模型仍需联网。
+
+群聊、GPT 实现、Gemini 独立咨询和创意阶段可以检索公开资料。盲审和复审仍要求只看送审材料。搜索词会交给对应服务商处理，请勿在检索要求里放入密钥、私有链接或机密内容。
+
+发言旁的「已搜索网页」表示客户端报告了搜索工具调用完成，鼠标悬停可看次数。若客户端报告失败，或要求查证却没有收到完成记录，会显示「搜索失败」或「未检测到搜索」。工具完成记录不能证明答案正确或整页已读。某些版本的 Gemini 只能拿到搜索摘要，遇到登录页或打不开的原文，可直接粘贴相关段落。点击回复中的 HTTPS 来源会先弹出地址确认。
+
 ## 管理工作对话和群聊
 
 左侧的「最近对话」和「归档」都能按标题或项目路径搜索。鼠标移到一行后点 `···`，也可以右键一行或用 Shift + F10 打开菜单。
@@ -120,7 +132,7 @@ agy login --status
 - **双人协作**。GPT 先开始实现，Gemini 根据原始需求独立构思。软件会把可共享的建议送给 GPT。若它已经结束第一轮，会继续一轮评估建议。最终用新的 Gemini 会话盲审。可在协作选项中开启进度同步。在共享开启时，软件将 GPT 报告的文件名分批排入创意会话，最多三批。Gemini 回复后才会处理下一批，可能消耗额外额度。
 - **独立盲审**。跳过前期创意，GPT 完成后再请 Gemini 检查。盲审看不到先前的评价和讨论。
 - **仅 GPT**。单独开发，不把本轮材料传给 Gemini。
-- **仅 Gemini**。咨询或看图，可直接使用，无需选项目目录。只提供最近的聊天背景、需求和本次附件。
+- **仅 Gemini**。咨询、看图或查公开资料，无需选项目目录。会提供近期相关的聊天背景、需求和本次附件。
 
 盲审有「通过」「修改」「待确认」三种结果。只有明确要求修改才触发自动返工，默认最多 1 轮，可设为 0 到 3 轮。每次复审都新开会话。同一时间只允许一条对话运行。
 
@@ -158,6 +170,22 @@ agy login --status
 
 ## 从源码运行
 
+### Windows x64 双击启动
+
+1. [下载完整源码 ZIP](https://github.com/Echoiok/DuoAgent/archive/refs/heads/main.zip) 并解压，或者用下面的命令拉取仓库。
+2. 退出正在运行的 DuoAgent，打开源码根目录，双击 **[启动 DuoAgent.cmd](./启动%20DuoAgent.cmd)**。请保留旁边的 `app` 文件夹和 `package.json`。只下载启动脚本无法运行。
+3. 首次运行会优先检查当前项目和本机缓存里的 Electron。若都不可用，就从 Electron 官方 GitHub 下载固定版本的 Windows x64 运行包，验证 SHA-256 后解压到 `%LOCALAPPDATA%\DuoAgent\Runtime`。之后直接加载当前目录的源码。更新代码后退出再双击即可。
+
+```powershell
+git clone https://github.com/Echoiok/DuoAgent.git
+Set-Location DuoAgent
+& ".\启动 DuoAgent.cmd"
+```
+
+无需安装 Node.js 或以管理员身份运行。脚本只准备 Electron，两位成员仍需各自的官方 CLI 和登录，详见[下载与准备](#下载与准备)。如果电脑不能从 GitHub 下载运行包，可把 [electron-v45.1.0-win32-x64.zip](https://github.com/electron/electron/releases/download/v45.1.0/electron-v45.1.0-win32-x64.zip) 原样放到启动脚本旁再运行，[官方校验文件](https://github.com/electron/electron/releases/download/v45.1.0/SHASUMS256.txt)可用于核对。遇到脚本限制可直接使用[免安装版](https://github.com/Echoiok/DuoAgent/releases/latest)。
+
+### 开发与测试
+
 使用 Node.js 24。在项目根目录打开 PowerShell，依次执行以下命令。
 
 ```powershell
@@ -174,6 +202,9 @@ npm start
 | `npm run check-room` | 桌面群聊、插话、暂停和恢复 | 使用模拟回复 |
 | `npm run check-features` | 安装指引、滑块、点名、表情与重启保存 | 使用模拟客户端和独立数据目录 |
 | `npm run check-review` | 侧栏管理、归档与删除、长对话、增量消息和盲审范围 | 使用模拟客户端和独立数据目录 |
+| `npm run check-web` | 搜索偏好、状态标记、来源确认和小窗口 | 使用模拟回复 |
+| `npm run check-launcher` | 无 Node.js 的源码启动、校验失败、缓存复用 | 首次验证下载官方 Electron。可加 `-- --archive=本地运行包路径` |
+| `node tools/web-ui.js --dist` | 免安装版两位成员各自搜索 Python 发布日期并返回官网来源 | 需要先打包，真实调用模型并消耗订阅额度 |
 | `npm run check-ui` | 启动检测、模型列表、设置和窗口布局 | 需要两边已登录，不发送聊天消息 |
 | `npm run probe` | 官方客户端连接和会话初始化 | 需要两边已登录 |
 | `npm run verify`、`node tools/e2e.js` | 在临时目录验证开发和盲审，后者需先打包 | 真实调用模型，消耗订阅额度 |

@@ -1,5 +1,12 @@
 # 更新记录
 
+## [0.3.2](https://github.com/Echoiok/DuoAgent/releases/tag/v0.3.2) · 2026-12-25
+
+- 修复群聊和 Gemini 咨询等场景的指令一并禁止了网页搜索的问题。GPT 使用 Codex 内置实时搜索，Gemini 调用 Antigravity 提供的搜索工具。沙箱和额外权限审批规则不变。
+- 在输入框下方加入「按需联网」「优先联网」「关闭搜索」。盲审和复审仍只依据送审材料。关闭时，Codex 禁用内置搜索，Gemini 通过提示词限制。
+- 根据客户端事件显示搜索进度、完成、失败或未检测到调用。普通 HTTPS 网址也可以点击，打开前显示地址供确认。
+- 源码根目录新增 `启动 DuoAgent.cmd`。Windows x64 用户可双击运行当前源码，首次自动校验和缓存 Electron，支持手动放置离线运行包。两位成员的 CLI 仍需另行安装和登录。
+
 ## [0.3.1](https://github.com/Echoiok/DuoAgent/releases/tag/v0.3.1) · 2026-12-25
 
 ### 对话管理和阅读
