@@ -14,11 +14,24 @@ const settings={name:'小满',gptModel:real?env.DUO_WEB_TEST_GPT||'':'gpt-fixtur
 const save=(file,x)=>fs.writeFileSync(path.join(temp,file),JSON.stringify(x));
 save('desk.json',{settings,chats:[chat],current:chat.id});
 if(!real)save('turns.json',[
-  {who:'gem',next:'done',web:'done',messages:['已核对，发布日是 2 月 4 日。','来源 https://www.python.org/downloads/release/python-3132/。']},
+  {who:'gem',next:'done',web:'done',messages:['已核对，发布日是 2 月 4 日。','来源 https://www.python.org/downloads/release/python-3132/。另见 [检索结果](https://vertexaisearch.cloud.google.com/grounding-api-redirect/sample)']},
   {who:'gpt',next:'done',start:true,messages:['我查过了。']},
   {who:'gem',next:'done',start:true,web:'failed',messages:['没搜到，等会再试。']},
   {who:'gpt',next:'done',start:true,messages:['我没有联网。']}
 ]);
+// Test only. Gemini sometimes supplies a Google citation that redirects to
+// the source. Verify the Location header, without opening an arbitrary URL.
+const pythonPage=url=>/^https:\/\/(?:www\.)?python\.org\/downloads\/release\/python-3132\/?(?:[?#].*)?$/i.test(url);
+async function hasOfficialSource(links){
+  if(links.some(pythonPage))return true;
+  const redirect=links.find(x=>/^https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\/[a-zA-Z0-9_-]+={0,2}$/.test(x));
+  if(!redirect)return false;
+  const response=await fetch(redirect,{redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(20000)});
+  await response.body?.cancel();
+  const ok=[301,302,303,307,308].includes(response.status)&&pythonPage(response.headers.get('location')||'');
+  console.log('Google citation HTTP',response.status,'Python release URL confirmed:',ok);
+  return ok;
+}
 async function run(){
   const el=await _electron.launch({executablePath:real?path.resolve('dist/DuoAgent/DuoAgent.exe'):require('electron'),
     args:real?['--user-data-dir='+temp]:[path.resolve('tools/room-harness.js')],env,timeout:30000});
@@ -83,14 +96,14 @@ async function run(){
           const r=await submit(who,query);
           const answer=r.rows.filter(m=>m.who===role).map(m=>m.text).join('\n');
           const trace=r.rows.find(m=>m.who===role)?.web;
-          console.log(JSON.stringify({who,model:r.models[role],trace,answer:answer.slice(0,500)}));
+          console.log(JSON.stringify({who,model:r.models[role],trace,answer:answer.replace(/https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\/[\w=-]+/g,'[Google redirect]').slice(0,500)}));
           await shot(role);
           if(settings[role+'Model'])assert.equal(r.models[role],settings[role+'Model']);
           assert.ok(trace?.searches||trace?.pages,'No native web tool completion');
           assert.match(answer.replace(/\s/g,''),/2025(?:年|[-./])0?2(?:月|[-./])0?4|Feb(?:ruary)?\.?0?4,?2025/i);
           assert.equal(await page.locator('.row.'+role+' .web-badge:not(.pending)').count(),1);
           const links=await page.locator('.row.'+role+' .md-link').evaluateAll(list=>list.map(e=>e.dataset.key));
-          assert.ok(links.some(x=>/^https:\/\/(?:www\.)?python\.org\/downloads\/release\/python-3132\/?/i.test(x)),JSON.stringify(links));
+          assert.ok(await hasOfficialSource(links),'No verified link to the Python release page');
         }catch(e){failures.push(who+' '+e.message)}
       }
       assert.deepEqual(failures,[]);
@@ -111,7 +124,8 @@ async function run(){
       await el.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1250,820));
       await submit('Gemini','查一下 Python 3.13.2 哪天发布的？',true);
       assert.equal(await page.locator('.row.gem .web-badge').count(),1);
-      await page.click('.md-link');
+      assert.match(await page.locator('.md-link').last().innerText(),/经 Google 跳转/);
+      await page.locator('.md-link').last().click();
       assert.equal(fs.existsSync(path.join(temp,'opened.txt')),false);
       await choose('auto');
       await submit('GPT','请联网查证发布日期');

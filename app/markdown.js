@@ -12,6 +12,9 @@ const Markdown=(()=>{
     }catch{return ''}
   }
   function linkButton(link,label){
+    if(link.startsWith('https://vertexaisearch.cloud.google.com/grounding-api-redirect/')){
+      label=(link===label?'搜索来源':label)+' · 经 Google 跳转';
+    }
     return '<button class="md-link" data-act="webLink" data-key="'+quote(link)+'" title="'+quote(link)+'">'+quote(label)+' ↗</button>';
   }
   // Some CLI models emit bare HTTPS citations. Keep code and Markdown

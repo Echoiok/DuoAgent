@@ -65,6 +65,14 @@ test('Plain HTTPS citations keep balanced parentheses and use the existing confi
   assert.match(html,/data-key="https:\/\/example.org\/\?a=1&amp;b=2"/);
   assert.doesNotMatch(html,/<a |<img|<script/);
 });
+test('Google grounding links show the intermediate host and keep the real destination visible for confirmation',()=>{
+  const url='https://vertexaisearch.cloud.google.com/grounding-api-redirect/sample';
+  const html=render('[python.org]('+url+')');
+  assert.ok(html.includes('data-key="'+url+'"'));
+  assert.ok(html.includes('python.org · 经 Google 跳转'));
+  assert.ok(render(url).includes('搜索来源 · 经 Google 跳转'));
+  assert.doesNotMatch(render(url.replace('.com/','.com.example/')),/经 Google 跳转/);
+});
 function room(fn,settings={},history=[]){
   const c={folder:'',messages:history},sent=[],activity=[];
   const member=who=>class{
