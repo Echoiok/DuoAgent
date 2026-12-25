@@ -10,44 +10,32 @@ DuoAgent 是一款 Windows x64 桌面应用，把 Codex 和 Google Antigravity �
 
 <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/01-chat.png" alt="Gemini 先选狗，GPT 夸猫睡觉有职业素养，Gemini 给这句话点了个笑脸" width="100%">
 
-这 7 张图截自 Windows 版 v0.3.0。「小满」是演示昵称，GPT 和 Gemini 的回复均为实测生成。点击图片可查看原图。
+这 7 张图截自 Windows 版 v0.3.0。演示用的昵称是「小满」，两位 AI 的回复都来自实际对话。点击图片可查看原图。
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <b>多轮群聊</b><br>
-      「就为它特意走的这几步，猫粮钱我乐意出。」<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/02-handoff.png" alt="聊到猫会跟着人换个房间睡觉，Gemini 收回了省猫粮的建议" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <b>表情回应</b><br>
-      无花果伯爵茶千层，值得鼓个掌吗？<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/03-reactions.png" alt="甜品店起名接龙，表情菜单展开，输入框上方显示轮到你了" width="100%">
-    </td>
+    <td width="50%" valign="top"><b>多轮群聊</b><br>「就为它特意走的这几步，猫粮钱我乐意出。」</td>
+    <td width="50%" valign="top"><b>表情回应</b><br>无花果伯爵茶千层，值得鼓个掌吗？</td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <b>单独点名</b><br>
-      用 <code>@</code> 或右键头像，指定谁来回答。<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/04-mention.png" alt="输入 @ 后弹出点名菜单，选中仅 Gemini 回复" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <b>模型与思考强度</b><br>
-      分别选择模型，GPT 会按型号记住思考强度。<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/05-models.png" alt="分别选择 GPT 和 Gemini 模型，GPT 的思考强度滑块停在特高" width="100%">
-    </td>
+    <td valign="top"><img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/02-handoff.png" alt="聊到猫会跟着人换个房间睡觉，Gemini 收回了省猫粮的建议" width="100%"></td>
+    <td valign="top"><img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/03-reactions.png" alt="甜品店起名接龙，表情菜单展开，输入框上方显示轮到你了" width="100%"></td>
   </tr>
   <tr>
-    <td width="50%" valign="top">
-      <b>双人协作</b><br>
-      月薪 30 条小鱼干，键盘质检员每天干点啥？<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/06-collaboration.png" alt="GPT 写键盘质检员的录用通知，Gemini 提议让猫测试防误触和自动保存" width="100%">
-    </td>
-    <td width="50%" valign="top">
-      <b>独立盲审</b><br>
-      猫咪「回车」踩键盘发出的邮件，算总裁批示。<br><br>
-      <img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/07-review.png" alt="GPT 给猫咪回车制作工牌，Gemini 对照要求检查 card.txt 并给出通过" width="100%">
-    </td>
+    <td width="50%" valign="top"><b>单独点名</b><br>用 <code>@</code> 或右键头像，指定谁来回答。</td>
+    <td width="50%" valign="top"><b>模型与思考强度</b><br>分别选择模型，GPT 会按型号记住思考强度。</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/04-mention.png" alt="输入 @ 后弹出点名菜单，选中仅 Gemini 回复" width="100%"></td>
+    <td valign="top"><img src="https://cdn.jsdelivr.net/gh/Echoiok/DuoAgent@16faed31ca9bc1b2bfdb9d76a0bb872e39b1dee2/docs/screenshots/05-models.png" alt="分别选择 GPT 和 Gemini 模型，GPT 的思考强度滑块停在特高" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><b>双人协作</b><br>月薪 30 条小鱼干，键盘质检员每天干点啥？</td>
+    <td width="50%" valign="top"><b>独立盲审</b><br>猫咪「回车」踩键盘发出的邮件，算总裁批示。</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/06-collaboration.png" alt="GPT 写键盘质检员的录用通知，Gemini 提议让猫测试防误触和自动保存" width="100%"></td>
+    <td valign="top"><img src="https://raw.githubusercontent.com/Echoiok/DuoAgent/main/docs/screenshots/07-review.png" alt="GPT 给猫咪回车制作工牌，Gemini 对照要求检查 card.txt 并给出通过" width="100%"></td>
   </tr>
 </table>
 
