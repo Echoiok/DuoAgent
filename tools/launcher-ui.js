@@ -18,6 +18,7 @@ async function main(){
   for(const f of [launcher,'package.json'])fs.copyFileSync(path.join(root,f),path.join(checkout,f));
   fs.cpSync(path.join(root,'app'),path.join(checkout,'app'),{recursive:true,filter:f=>path.basename(f)!=='dragon.png'});
   const command=fs.readFileSync(path.join(checkout,launcher),'utf8');
+  assert.doesNotMatch(command,/(?<!\r)\n/,'The source launcher needs Windows CRLF line endings');
   assert.ok(command.includes('v=\''+pkg.devDependencies.electron+'\''));
   assert.ok(command.includes(require(path.join(path.dirname(require.resolve('electron')),'checksums.json'))[archive]));
   // The copied app reports its actual version and source directory and exits.

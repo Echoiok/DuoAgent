@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.png binary
-*.cmd text eol=crlf
+# Preserve CRLF in the Git blob too. cmd.exe breaks caret continuations on LF.
+*.cmd -text !eol diff whitespace=trailing-space,space-before-tab,cr-at-eol
