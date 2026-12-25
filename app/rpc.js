@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {spawn, execFile} = require('node:child_process');
+const {category}=require('./runtime');
 const {listGPT}=require('./effort');
 const {createInterface} = require('node:readline');
 const {promisify,stripVTControlCharacters} = require('node:util');
@@ -90,7 +91,11 @@ class Rpc {
     child.on('error',e=>this.fail(e));
     child.on('close',code=>this.fail(new Error(path.basename(file)+' 已退出 ('+code+')')));
     child.stdin.on('error',e=>this.fail(e));
-    child.stderr.resume();
+    child.stderr.on('data',chunk=>{
+      if(!this.onDiagnostic)return;
+      const label=category(chunk.toString('utf8',0,4096));
+      if(label)this.onDiagnostic(label);
+    });
     createInterface({input:child.stdout}).on('line',line=>{
       let m;
       try { m=JSON.parse(line) } catch { return }
@@ -106,6 +111,7 @@ class Rpc {
         return;
       }
       const cb=this.wait.get(m.id);
+      if(cb&&m.error)this.onDiagnostic?.(category(m.error.message)||'客户端请求失败');
       if(cb) m.error?cb.reject(new Error(m.error.message || '客户端请求失败')):cb.resolve(m.result);
     });
   }
@@ -118,7 +124,10 @@ class Rpc {
     let timer;
     return new Promise((resolve,reject)=>{
       this.wait.set(id,{resolve,reject});
-      timer=setTimeout(()=>reject(new Error(method+' 等待超时')),timeout);
+      timer=setTimeout(()=>{
+        this.onDiagnostic?.('等待响应超时');
+        reject(new Error(method+' 等待超时'));
+      },timeout);
       this.send({method,params,id});
     }).finally(()=>{clearTimeout(timer);this.wait.delete(id)});
   }
