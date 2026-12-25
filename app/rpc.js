@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const {spawn, execFile} = require('node:child_process');
 const {createInterface} = require('node:readline');
-const {promisify} = require('node:util');
+const {promisify,stripVTControlCharacters} = require('node:util');
 const run = promisify(execFile);
 const {setTimeout:wait}=require('node:timers/promises');
 const program=who=>who==='gpt'?'codex.exe':'agy.exe';
@@ -20,6 +20,10 @@ function locate(which,override,vars=process.env,home=os.homedir()) {
   if(which==='gem') {
     // A desktop shortcut need not inherit the same PATH as a terminal.
     dirs.unshift(...roots.map(d=>path.join(d,'agy','bin')));
+    // A CLI installed from the Codex MSIX sandbox can live in its redirected
+    // LocalAppData. Explorer sees only the physical path. Honor an explicit
+    // selection, a standard install and PATH first. Never scan other packages.
+    dirs.push(...roots.map(d=>path.join(d,'Packages','OpenAI.Codex_2p2nqsd0c76g0','LocalCache','Local','agy','bin')));
   }else {
     for(const local of roots){
       const base=path.join(local,'OpenAI','Codex','bin');
@@ -38,6 +42,16 @@ function env() {
   for(const k of Object.keys(e)) if (/^(CODEX_API_KEY|OPENAI_API_KEY|GEMINI_API_KEY|GOOGLE_API_KEY|CODEX_THREAD_ID|CODEX_CI|ELECTRON_RUN_AS_NODE|NODE_OPTIONS|CODEX_INTERNAL_ORIGINATOR_OVERRIDE)$/i.test(k)) delete e[k];
   return e;
 }
+function cliText(result){
+  return stripVTControlCharacters((result.stdout||'')+'\n'+(result.stderr||''));
+}
+async function cliVersion(file,execute,options){
+  // A missing or slow version report says nothing about the login state.
+  try{
+    const v=await execute(file,['--version'],{...options,timeout:5500});
+    return cliText(v).match(/^(?:(?:codex-cli|agy)\s+)?v?\d+\.\d+\.\d+(?:-[\w.-]+)?\b/im)?.[0]||'';
+  }catch{return ''}
+}
 async function status(who,override,{find=locate,execute=run,pause=wait}={}) {
   const options={env:env(),windowsHide:true,timeout:18000,encoding:'utf8'};
   // A replaced binary can disappear between resolving its path and starting it.
@@ -46,12 +60,13 @@ async function status(who,override,{find=locate,execute=run,pause=wait}={}) {
     const file=find(who,override);
     if(!file)continue;
     try{
-      const [v,s]=await Promise.all([execute(file,['--version'],options),execute(file,['login',who==='gpt'?'status':'--status'],options)]);
-      const ok=who==='gpt'?/ChatGPT/i.test(s.stdout+s.stderr):/Google OAuth/i.test(s.stdout+s.stderr);
-      const version=(v.stdout+'\n'+v.stderr).match(/^(?:(?:codex-cli|agy)\s+)?v?\d+\.\d+\.\d+(?:-[\w.-]+)?\b/im)?.[0]||'';
+      const [version,s]=await Promise.all([cliVersion(file,execute,options),execute(file,['login',who==='gpt'?'status':'--status'],options)]);
+      const output=cliText(s).replace(/\s+/g,' ');
+      const loggedOut=/\b(?:not (?:signed|logged) in|(?:signed|logged) out|unauthenticated)\b/i.test(output);
+      const ok=!loggedOut && (who==='gpt'?/ChatGPT/i.test(output):/Google OAuth/i.test(output));
       return {file,version,ok,label:ok?'已登录':'请使用订阅登录'};
     }catch(e){
-      if(e.code==='ENOENT')continue;
+      if(e.code==='ENOENT' && (delay<1200 || !find(who,override)))continue;
       const busy=['EACCES','EPERM','EBUSY','ETXTBSY'].includes(e.code);
       if(busy && delay<1200)continue;
       const label=e.killed?'检测超时':busy?'程序暂时无法启动':typeof e.code==='number'?'请检查登录':'启动失败';
@@ -132,7 +147,7 @@ async function catalog(who,link) {
   if(!link?.ok)return [];
   if(who==='gem'){
     const r=await run(link.file,['models'],{env:env(),timeout:30000,windowsHide:true});
-    return (r.stdout+'\n'+r.stderr).split(/\r?\n/).filter(s=>/^gemini-[\w.-]+\s/.test(s)).map(s=>{
+    return cliText(r).split(/\r?\n/).map(s=>s.trim()).filter(s=>/^gemini-[\w.-]+\s/.test(s)).map(s=>{
       const [id,...name]=s.trim().split(/\s+/);
       return {id,name:name.join(' ')||id};
     });

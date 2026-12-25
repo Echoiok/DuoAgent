@@ -28,6 +28,29 @@ test('Gemini uses the profile installation when a shortcut has no agy in PATH or
   assert.equal(locate('gem','',{LOCALAPPDATA:stale},stale),'');
 });
 
+test('Explorer can use the Codex MSIX copy of agy without discovering unrelated packages',()=>{
+  fs.mkdirSync('.qa/tests',{recursive:true});
+  const home=fs.mkdtempSync(path.resolve('.qa/tests/desktop-'));
+  const local=path.join(home,'AppData','Local');
+  const put=(...parts)=>{
+    const dir=path.join(local,...parts,'agy','bin');
+    fs.mkdirSync(dir,{recursive:true});
+    const file=path.join(dir,'agy.exe');
+    fs.writeFileSync(file,'');
+    return file;
+  };
+  const vars={LOCALAPPDATA:local,USERPROFILE:home,Path:''};
+  put('Packages','OpenAI.Codex_unrelated','LocalCache','Local');
+  assert.equal(locate('gem','',vars,home),'');
+  const packaged=put('Packages','OpenAI.Codex_2p2nqsd0c76g0','LocalCache','Local');
+  assert.equal(locate('gem','',vars,home),packaged);
+  assert.equal(locate('gem',path.join(home,'removed','agy.exe'),vars,home),packaged);
+  assert.equal(locate('gpt','',vars,home),'');
+  const regular=put();
+  assert.equal(locate('gem','',vars,home),regular);
+  assert.equal(locate('gem',packaged,vars,home),packaged);
+});
+
 test('Missing while replacing an executable is retried, including the gap just before spawn',async()=>{
   const seq=['','old/agy.exe','new/agy.exe'],delays=[];
   const reply=await status('gem','',{

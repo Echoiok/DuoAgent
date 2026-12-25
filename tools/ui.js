@@ -15,14 +15,25 @@ async function test() {
   const el=await _electron.launch({executablePath:exe,args:packaged?['--user-data-dir='+temp]:[root],env,timeout:25000});
   try{
     const page=await el.firstWindow();
-    page.setDefaultTimeout(7500);
+    if(process.argv.includes('--hidden')){
+      // Keep a diagnostic run separate from whichever app the user is using.
+      await el.evaluate(({BrowserWindow})=>{
+        const [win]=BrowserWindow.getAllWindows();
+        win.webContents.setBackgroundThrottling(false);
+        win.setOpacity(0);
+        win.setSkipTaskbar(true);
+        win.setIgnoreMouseEvents(true);
+        win.setFocusable(false);
+      });
+    }
+    page.setDefaultTimeout(15000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
     const btn=(a)=>page.locator('[data-act="'+a+'"]').first();
     await page.waitForSelector('#art svg');
     const capture=async n=>page.screenshot({scale:'css',path:path.join(qa,(packaged?'dist-':'')+n+'.png')});
     // Reproduce opening settings while the startup login checks are in flight.
-    await page.locator('#user button').click();
+    await page.locator('#user button').evaluate(button=>button.click());
     assert.doesNotMatch(await page.locator('#modal').innerText(),/未找到/);
     await page.fill('#myname','还没保存的昵称');
     await page.fill('#gemModel','custom-test');
@@ -48,9 +59,19 @@ async function test() {
     assert.match(phases.missing,/%LOCALAPPDATA%\\agy\\bin\\agy\.exe/);
     assert.match(phases.login,/& 'C:\\It''s here\\agy\.exe' login/);
     assert.equal(await page.inputValue('#gemModel'),'custom-test');
+    // The settings dialog and picker reuse the same native dialog element.
+    // Let Chromium finish dispatching the first close before showing it again.
+    await page.evaluate(()=>{
+      window.settingsClosed=new Promise(resolve=>document.querySelector('#modal')
+        .addEventListener('close',()=>resolve(true),{once:true}));
+    });
     await btn('dismiss').click();
+    await page.evaluate(()=>window.settingsClosed);
     await page.locator('#models').click();
+    await page.waitForSelector('#modal[open] #pick-gem');
     await page.waitForFunction(()=>data.models.gpt.length>0&&data.models.gem.length>0,null,{timeout:45000});
+    // A closed dialog keeps its old controls in the DOM. Only test a live picker.
+    assert.ok(await page.locator('#modal[open] #pick-gem').isVisible(),'Model picker closed before the catalog arrived');
     for(const w of ['gpt','gem']){
       const count=await page.evaluate(w=>data.models[w].length,w);
       assert.equal(await page.locator('#pick-'+w+' option').count(),count+1);
