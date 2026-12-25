@@ -1,7 +1,7 @@
 {
   "name": "duoagent",
   "productName": "DuoAgent",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Codex and Antigravity desktop workspace",
   "main": "app/main.js",
@@ -13,6 +13,7 @@
     "check-room": "node tools/turn-ui.js",
     "check-features": "node tools/feature-ui.js",
     "check-review": "node tools/review-ui.js",
+    "check-revision": "node tools/revision-ui.js",
     "check-web": "node tools/web-ui.js",
     "check-launcher": "node tools/launcher-ui.js",
     "verify": "node tools/verify.js",
