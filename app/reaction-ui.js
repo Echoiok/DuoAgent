@@ -61,7 +61,7 @@ const Reactions=(()=>{
     });
   }
   function buttons(m){
-    if(m.who==='me'||!m.id)return '';
+    if(data.chat.archived||m.who==='me'||!m.id)return '';
     return `<button class="react-action like" data-emoji="👍" aria-label="点赞" title="点赞">${icon('like',15)}</button>
       <button class="react-action more-reactions" aria-label="添加表情" aria-expanded="false" aria-controls="reactions" title="添加表情">${icon('smile',16)}</button>`;
   }
@@ -88,7 +88,7 @@ const Reactions=(()=>{
       values.get(value).push(person==='me'?'你':roles[person]);
     }
     for(const [value,people] of values){
-      const interactive=m.who!=='me';
+      const interactive=!data.chat.archived&&m.who!=='me';
       const chip=document.createElement(interactive?'button':'span');
       chip.className='reaction-chip';
       if(interactive){

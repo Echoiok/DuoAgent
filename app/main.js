@@ -2,6 +2,9 @@
 const {app,BrowserWindow,ipcMain,dialog,nativeImage,shell,session,clipboard}=require('electron');
 const CliSetup=require('./cli-setup');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
+const {DeskStore,StreamBatch}=require('./store');
+const {cleanupPending}=require('./runtime');
+const {fresh,front,startRoom,target,firstTitle,manage}=require('./history');
 const {Work,labels,budget}=require('./work');
 const {version}=require('../package.json');
 const {limitFor}=require('./group');
@@ -9,18 +12,21 @@ const {Connections}=require('./connections');
 const {updateEfforts}=require('./effort');
 const {toggleReaction}=require('./reactions');
 const {image}=require('./evidence');
+const {webUrl}=require('./markdown');
 const qa=!app.isPackaged && process.env.DUO_TEST_DIR;
 if(qa)app.setPath('userData',path.resolve(qa));
 app.setName('DuoAgent');
 app.setAppUserModelId('local.duoagent.desktop');
-let win,job,file,db,saveTimer,renderTimer;
+let win,job,file,db,store,renderTimer,needsFull=false;
+let reports=new WeakMap();
+const batch=new StreamBatch();
 const connections=new Connections(who=>db.settings[who+'Path'],()=>{
-  if(win&&!win.isDestroyed())win.webContents.send('change',state());
+  needsFull=true;flushView();
 });
 const {links,models}=connections;
 let attachments=new Map();
-const defaults={name:'开发者',gptEfforts:{},aiReactions:true,chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
-const fresh=(folder='')=>({id:randomUUID(),folder,title:'新对话',updated:Date.now(),messages:[],models:{},mode:'duo',state:'',usage:{},activity:{},files:[]});
+const defaults={name:'开发者',gptEfforts:{},aiReactions:true,diagnostics:false,chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
+
 function setup() {
   file=path.join(app.getPath('userData'),'desk.json');
   let data={};
@@ -31,39 +37,50 @@ function setup() {
   db={settings:{...defaults,...data.settings},chats:data.chats||[],current:data.current};
   if(!db.chats.length)db.chats.push(fresh());
   if(!db.chats.some(c=>c.id===db.current))db.current=db.chats[0].id;
-  for(const c of db.chats)if(c.state==='工作中'){if(c.group)c.group.reason='stopped';c.state='已中断';c.activity={};c.messages.push({id:randomUUID(),who:'sys',text:'上次程序退出，任务已中断',at:Date.now(),tag:'result'})}
+  for(const c of db.chats){
+    if(c.coverage?.delivery==='pending')c.coverage.delivery='unconfirmed';
+    if(['工作中','已停止','已中断'].includes(c.state))for(const m of c.messages){
+      if(m.label&&/Gemini (排队中|处理中)$/.test(m.tag)){
+        m.tag=m.label+' · Gemini 未确认';m.failed=true;
+      }
+      if(m.tag==='progress'&&m.files&&/文件进度 · (排队中|处理中) · /.test(m.text))m.text='文件进度 · 未确认 · '+m.files.join('、');
+    }
+    if(c.state==='工作中'){
+      if(c.group)c.group.reason='stopped';
+      c.state='已中断';c.activity={};
+      c.messages.push({id:randomUUID(),who:'sys',text:'上次程序退出，任务已中断',at:Date.now(),tag:'result'});
+    }
+  }
 }
 const current=()=>db.chats.find(c=>c.id===db.current);
-function save(){
-  clearTimeout(saveTimer);saveTimer=null;
-  try {
-    fs.writeFileSync(file+'.tmp',JSON.stringify(db),'utf8');
-    fs.renameSync(file+'.tmp',file);
-  } catch(e){win?.webContents.send('problem','未能保存本地记录 · '+e.message)}
+function state(){
+  const chat=current();
+  return {links,models,settings:db.settings,chat,list:db.chats.map(c=>({id:c.id,title:c.title,mode:c.mode,state:c.state,updated:c.updated,folder:c.folder,archived:c.archived||0})),
+    diagnostics:db.settings.diagnostics?(reports.get(chat)||[]):[],
+    running:job?.chat.id,task:job?.id,active:job?.active||{},version};
 }
-function state() {
-  return {links,models,settings:db.settings,chat:current(),list:db.chats.map(c=>({id:c.id,title:c.title,mode:c.mode,state:c.state,updated:c.updated,folder:c.folder})),
-    running:job?.chat.id,active:job?.active||{},version};
+function flushView(){
+  clearTimeout(renderTimer);renderTimer=null;
+  const updates=batch.take();
+  const full=needsFull;needsFull=false;
+  if(!win||win.isDestroyed())return;
+  if(full)win.webContents.send('change',state());
+  else if(updates.length)win.webContents.send('append',{id:db.current,updates});
 }
-function change(immediate=false){
-  if(!saveTimer)saveTimer=setTimeout(save,480);
-  if(immediate===true){
-    clearTimeout(renderTimer);renderTimer=null;
-    if(win&&!win.isDestroyed())win.webContents.send('change',state());
-    return;
-  }
-  if(!renderTimer)renderTimer=setTimeout(()=>{
-    renderTimer=null;
-    if(win&&!win.isDestroyed())win.webContents.send('change',state());
-  },75);
+function change(immediate=false,row,text){
+  store.mark(current(),job?.chat);
+  const stream=immediate==='chunk';
+  store.schedule(stream?5000:650);
+  if(stream){
+    if(job?.chat.id!==db.current)return;
+    if(!needsFull)batch.add(row,text);
+  }else needsFull=true;
+  if(immediate===true){flushView();return}
+  if(!renderTimer)renderTimer=setTimeout(flushView,75);
 }
 async function pick(opts){
   const r=await dialog.showOpenDialog(win,opts);
   return r.canceled?[]:r.filePaths;
-}
-function moveFirst(c){
-  db.chats=[c,...db.chats.filter(x=>x!==c && (x.messages.length||x===job?.chat||(x.mode==='group')!==(c.mode==='group')))];
-  db.current=c.id;
 }
 function chooseRoot(folder) {
   const real=fs.realpathSync(folder);
@@ -83,36 +100,34 @@ function checkedAttachments(ids) {
 }
 async function handle(cmd,p={}) {
   const c=current();
+  if(p.room!==undefined&&p.room!==c.id)throw Error('已切换会话，请重新确认发送对象');
+  if(c.archived&&['send','continue','folder','react'].includes(cmd))throw Error('请先恢复已归档的对话');
   switch(cmd){
     case 'get':return state();
     case 'react':toggleReaction(c,p);change(true);return;
     case 'probe':await connections.refresh();return;
-    case 'select': {
-      if(!db.chats.some(x=>x.id===p.id))throw Error('记录不存在');
-      db.current=p.id;break;
-    }
-    case 'new':{
-      const group=c.mode==='group';
-      const f=db.chats.find(x=>!x.messages.length&&(x.mode==='group')===group);
-      moveFirst(f||(group?{...fresh(),mode:'group',title:'新群聊'}:fresh(c.folder)));break;
-    }
+    case 'select':db.current=target(db,p.id).id;break;
+    case 'new':startRoom(db,c,c.mode==='group',Array.isArray(p.keep)?p.keep:[]);break;
     case 'space':{
       const group=p.group===true;
-      const f=db.chats.find(x=>(x.mode==='group')===group);
+      const f=db.chats.find(x=>!x.archived&&(x.mode==='group')===group);
       if(f)db.current=f.id;
-      else moveFirst(group?{...fresh(),title:'新群聊',mode:'group'}:fresh());
+      else front(db,fresh('',group));
       break;
     }
-    case 'remove': {
-      if(job?.chat.id===p.id)throw Error('请先停止任务');
-      db.chats=db.chats.filter(x=>x.id!==p.id);
-      if(!db.chats.length)db.chats.push(fresh());
-      if(c.id===p.id)db.current=db.chats[0].id;
-      break;
+    case 'rename':case 'archive':case 'restore':case 'remove':{
+      const touched=manage(db,cmd,p,job?.chat.id);
+      store.mark(touched);
+      if(cmd==='remove')reports.delete(touched);
+      change(true);store.flush();return;
     }
     case 'settings': {
       const s=db.settings;
       if(p.gptEfforts)s.gptEfforts=updateEfforts(s.gptEfforts,p.gptEfforts,models.gpt);
+      if(typeof p.diagnostics==='boolean'){
+        s.diagnostics=p.diagnostics;
+        if(!s.diagnostics)reports=new WeakMap();
+      }
       if(typeof p.aiReactions==='boolean')s.aiReactions=p.aiReactions;
       if(typeof p.fun==='boolean')s.fun=p.fun;
       if(typeof p.name==='string')s.name=p.name.trim().slice(0,22)||'开发者';
@@ -124,6 +139,15 @@ async function handle(cmd,p={}) {
       for(const k of ['gemModel','gptModel'])if(typeof p[k]==='string'&&/^[\w.-]{0,80}$/.test(p[k]))s[k]=p[k];
       if(p.resetPhoto)s.photo='';
       break;
+    }
+    case 'webLink':{
+      const url=webUrl(p.url);
+      if(!url)throw Error('仅支持有效的 HTTPS 网页链接');
+      const {response}=await dialog.showMessageBox(win,{type:'question',message:'在浏览器中打开此网页？',
+        detail:url,buttons:['取消','复制网址','打开网页'],defaultId:0,cancelId:0});
+      if(response===2)await shell.openExternal(url);
+      if(response===1)clipboard.writeText(url);
+      return;
     }
     case 'copySetup':return clipboard.writeText(CliSetup.command(links.gem,p.type));
     case 'agyGuide':return shell.openExternal('https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli');
@@ -155,7 +179,7 @@ async function handle(cmd,p={}) {
       const [f]=await pick({title:'选择项目工作目录',properties:['openDirectory','createDirectory'],defaultPath:c.folder||undefined});
       if(f){
         const root=chooseRoot(f);
-        if(c.messages.length && root!==c.folder)moveFirst(fresh(root));
+        if(c.messages.length && root!==c.folder)front(db,fresh(root));
         else c.folder=root;
       }
       return current().folder?(change(),current().folder):'';
@@ -169,6 +193,7 @@ async function handle(cmd,p={}) {
       if(resume&&(job||c.mode!=='group'||!c.messages.some(m=>m.who==='me')))throw Error('当前对话不能继续');
       const text=resume?'':String(p.text||'').trim();
       if((!resume&&!text)||text.length>30000)throw Error('请输入不超过 30000 字的需求');
+      if(p.task&&job?.id!==p.task)throw Error('刚才的任务已结束，补充未发送。请确认收件人后重发。');
       if(job){
         if(job.chat!==c)throw Error('另一条对话正在工作');
         await job.steer(text,p.to);return;
@@ -179,10 +204,13 @@ async function handle(cmd,p={}) {
         chooseRoot(c.folder);
       }
       const images=checkedAttachments(p.images||[]);
-      if(!c.messages.length)c.title=text.replace(/\s+/g,' ').slice(0,36);
-      moveFirst(c);
+      firstTitle(c,text);
+      front(db,c);
       job=new Work(c,{...db.settings,social:mode==='group',checkClient:(who,f)=>connections.forTask(who,f)},change);
-      job.start({mode,text,images,resume}).finally(()=>{job=null;save();change()});
+      if(db.settings.diagnostics)reports.set(c,job.diagnostics);
+      job.start({mode,text,images,resume}).finally(()=>{
+        store.mark(c);job=null;change(true);store.flush();
+      });
       for(const id of p.images||[])attachments.delete(id);
       break;
     }
@@ -192,6 +220,9 @@ async function handle(cmd,p={}) {
 }
 function create(){
   setup();
+  store=new DeskStore(file,db,e=>{
+    if(win&&!win.isDestroyed())win.webContents.send('problem','未能保存本地记录 · '+e.message);
+  });
   session.defaultSession.setPermissionRequestHandler((_c,_p,cb)=>cb(false));
   session.defaultSession.setPermissionCheckHandler(()=>false);
   ipcMain.handle('duo',async(e,cmd,p)=>{
@@ -213,7 +244,9 @@ function create(){
       if(!v){e.preventDefault();return}
       job.stop();job.chat.state='已停止';
     }
-    save();clearTimeout(renderTimer);
+    store.mark(current(),job?.chat);
+    if(!store.close()){e.preventDefault();return}
+    clearTimeout(renderTimer);
   });
   win.on('closed',()=>{win=null});
 }
@@ -221,5 +254,5 @@ if(!app.requestSingleInstanceLock())app.quit();
 else {
   app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.show();win.focus()}});
   app.whenReady().then(create);
-  app.on('window-all-closed',()=>app.quit());
+  app.on('window-all-closed',async()=>{await Promise.allSettled([store?.pending,cleanupPending()]);app.quit()});
 }

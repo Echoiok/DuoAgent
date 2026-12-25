@@ -22,8 +22,33 @@ const recorded=JSON.parse(fs.readFileSync(path.join(temp,'turns.json'),'utf8'));
 let run=0;
 function member(name){
   return class {
-    constructor(_,s,log){this.log=log;this.abort=new AbortController()}
+    constructor(folder,s,log){this.log=log;this.abort=new AbortController();this.folder=folder;this.social=s.social}
+    async work(text){
+      // The renderer test explicitly seeds a single throwaway workspace.
+      const root=path.join(temp,'mini-workspace');
+      assert.equal(this.folder,root);
+      this.log('model',name+'-test');
+      if(name==='gem'){
+        assert.match(text,/独立验收员/);
+        assert.match(text,/const lives=3/);
+        const review='只改了复活次数。其余文件没有进入材料。\n审核结果：通过';
+        this.log('text',review,'answer');return review;
+      }
+      this.log('diagnostic','连接异常');
+      this.log('text','正在检查','answer');
+      await wait(240,undefined,{signal:this.abort.signal});
+      this.log('text','角色设置。','answer');
+      for(let n=0;n<300&&!fs.existsSync(path.join(temp,'proceed'));n++)await wait(60,undefined,{signal:this.abort.signal});
+      const file=path.join(root,'player.js');
+      fs.writeFileSync(file,'const lives=3;\n');
+      this.log('file',file,{kind:{type:'update'},diff:'@@ -1 +1 @@\n-const lives=1;\n+const lives=3;\n'});
+      fs.writeFileSync(path.join(root,'unreported.txt'),'UNSHARED');
+      this.log('text','已把复活次数改为 **3 次**。','done');
+      return '完成';
+    }
+    async steer(){return true}
     async ask(text){
+      if(!this.social)return this.work(text);
       this.log('text','{"messages":["DO_NOT_PUBLISH_THIS_PREVIEW"');
       await wait(280,undefined,{signal:this.abort.signal});
       const idx=run++;

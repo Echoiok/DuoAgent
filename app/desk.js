@@ -10,7 +10,8 @@ const options={
   gpt:['仅 GPT','code','在选定目录开发与验证'],
   gem:['仅 Gemini','star','基于你的文字和图片独立咨询']
 };
-const roles={gpt:'GPT',gem:'Gemini',all:'所有工作中的成员'};
+const roles={gpt:'GPT',gem:'Gemini',all:'共同补充'};
+const only=()=>['gpt','gem'].includes(data.chat.mode)?data.chat.mode:'';
 const groupPrompts={hi:'先互相介绍一下吧，你们俩平时最喜欢聊什么？',fun:'如果明天一起放假，你们俩会怎么安排这一天？',debate:'来场友好辩论吧，猫和狗谁更适合当程序员的搭档？Gemini 你先选一个吧。'};
 const workIntro=$('#sub').innerHTML,workButtons=$('#suggest').innerHTML;
 const starters={
@@ -18,7 +19,7 @@ const starters={
   ideas:['gem','请给出三个差异明显的创意方向，说明各自最吸引人的地方和实现成本。我的想法是：\n'],
   review:['gem','请独立检查我上传的界面截图。先描述第一眼看到的重点，再指出最影响体验的三处问题和具体修改建议。']
 };
-let data,id,mode='duo',to='all',images=[],timer,busy=false,drafts={},confirmId,artPhoto=null;
+let data,id,mode='duo',to='all',images=[],timer,busy=false,drafts=Object.create(null),artPhoto=null,offset=0;
 const field=$('textarea'),modal=$('#modal'),menu=$('#menu'),sc=$('#scroll');
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 $('#logo').innerHTML=logo();
@@ -28,7 +29,7 @@ function toast(text){
   timer=setTimeout(()=>$('#toast').hidden=true,4000);
 }
 function fit(){field.style.height='auto';field.style.height=Math.min(field.scrollHeight+4,Math.max(85,innerHeight-635),160)+'px'}
-Mentions.init();Reactions.init();
+Mentions.init();Reactions.init();Rooms.init();
 function people(){
   const {chat:c,links:l,settings:s}=data;
   $('#crew').innerHTML=['gpt','gem'].map(w=>{
@@ -38,12 +39,6 @@ function people(){
   $('#user').innerHTML=`<button data-act="settings" title="个人资料和设置">${avatar('me',s.photo)}<span class="textcol"><b class="cut">${escape(s.name)}</b><small>开发者</small></span>${icon('settings')}</button>`;
   if(artPhoto!==s.photo){$('#art').innerHTML=portrait(s.photo);artPhoto=s.photo}
 }
-function historyList(){
-  const q=$('#search').value.toLowerCase().trim();
-  const filtered=data.list.filter(i=>(i.title+' '+i.folder).toLowerCase().includes(q));
-  $('#history').innerHTML=filtered.map(x=>`<div class="hist ${x.id===id?'active':''}"><button data-act="select" data-key="${x.id}" title="${escape(x.title+' '+x.folder)}">${icon(x.id===data.running?'pulse':x.mode==='group'?'pair':'chat',16)}<span class="cut">${escape(x.title)}</span></button>${x.state?`<button data-act="remove" data-key="${x.id}" title="删除本地对话" class="trash">${icon('bin',15)}</button>`:''}</div>`).join('')||'<div class="secondary">没有匹配的对话</div>';
-}
-$('#search').oninput=historyList;
 const inChat=()=>data.running===id;
 const endings={
   player:'轮到你了',done:'',limit:'已到连续发言上限',repeat:'话题有些重复，先歇一会儿',
@@ -66,7 +61,9 @@ function liveRoom(c,live){
 }
 function controls(){
   const c=data.chat,s=data.settings,live=inChat(),social=mode==='group';
-  const direct=Mentions.target();
+  // A private draft never turns into a shared instruction as stages change.
+  if(!live&&!social&&to!=='all'){mode=to;to='all'}
+  const direct=Mentions.target()||(live&&!social?(to!=='all'?to:only()):'');
   document.body.classList.toggle('social',social);
   document.querySelectorAll('#spaces button').forEach(b=>b.classList.toggle('selected',(b.dataset.key==='group')===social));
   $('#folder').hidden=social;
@@ -91,7 +88,7 @@ function controls(){
   }
   $('#folder').innerHTML=icon('folder',17)+`<span class="cut">${escape(last(c.folder)||'选择项目文件夹')}</span>`+icon('down',13);
   $('#folder').title=c.folder||'选择项目文件夹';
-  $('#folder').disabled=live;$('#reveal').hidden=!c.folder;
+  $('#folder').disabled=live||!!c.archived;$('#reveal').hidden=!c.folder;
   $('#fun').setAttribute('aria-checked',String(s.fun));
   document.body.classList.toggle('plain',!s.fun);
   $('#addimage').hidden=live;
@@ -102,31 +99,28 @@ function controls(){
   $('#stop').hidden=!live;
   const other=data.running&&!live;
   field.placeholder=other?'另一条对话正在工作，请等待完成…':live?(social?'插一句，下一位会优先回应…':'给工作中的成员补充一句…'):social?'发到群里，或用 @GPT、@Gemini 点名…':mode==='gem'?'向 Gemini 提问，或附上界面截图…':'说说你的想法，或给团队一个任务…';
-  field.disabled=!!other;$('#send').disabled=!!other||busy;
-  if(live&&to!=='all'&&!data.active[to])to='all';
+  field.disabled=!!other||!!c.archived;$('#send').disabled=field.disabled||busy;
   $('#mode').innerHTML=live?icon('pair',17)+roles[to]+icon('down',14):icon(options[mode][1],17)+options[mode][0]+icon('down',14);
   $('#att').innerHTML=images.map((i,k)=>`<button data-act="unattach" data-key="${k}">${icon('image',14)}<span class="cut">${escape(i.name)}</span>${icon('close',13)}</button>`).join('');
   $('#live').innerHTML=social?liveRoom(c,live):live?(Object.entries(data.active).map(([w,tag])=>`<span>${avatar(w)}<b>${roles[w]}</b><em class="cut">${escape(c.activity[w]||tag)}</em><i class="dot on busy"></i></span>`).join('')||'<span>正在整理项目材料…</span>'):'';
-  const help=social?'可以指定谁先说 · @ 点名单独回复 · 群聊无需项目目录':mode==='gem'?'仅发送你的文字、对话背景和附件，不读取项目目录':mode==='gpt'?'GPT 可修改项目文件，保留原始版本便于回滚':(s.share?'盲审会向 Gemini 发送作品节选与预览图':'仅共享需求与手动附件，不发送项目文件')+' · 最多返工 '+s.retries+' 轮';
+  const help=social?'可以指定谁先说 · @ 点名单独回复 · 群聊无需项目目录':mode==='gem'?'仅发送你的文字、对话背景和附件，不读取项目目录':mode==='gpt'?'GPT 可修改项目文件，保留原始版本便于回滚':(s.share?'盲审会向 Gemini 发送改动片段与预览图':'仅共享需求与手动附件，不发送项目文件')+' · 最多返工 '+s.retries+' 轮';
   $('#bottom').textContent=help;
   const tip=social && c.messages.length?'输入 @ 或右键头像点名 · 停下来后可以点「继续聊」':help;
-  $('#hint').textContent=live?(social?(c.group?.takeFloor?'这次发完就等你回应':c.group?.queued?'当前成员发完后会先回应你的插话':'可以随时插话 · 点「说完等我」让当前成员发完后暂停'):'Enter 补充指令 · 停止不会撤销已写入的文件'):tip;
+  $('#hint').textContent=live?(social?(c.group?.takeFloor?'这次发完就等你回应':c.group?.queued?'当前成员发完后会先回应你的插话':'可以随时插话 · 点「说完等我」让当前成员发完后暂停'):'共同补充会用于后续盲审 · 选择单个成员可限定接收人'):tip;
   if(direct&&!other){
-    const message=social?'只有 '+roles[direct]+' 会回复 · 群里都能看到这条消息':live?'仅补充给 '+roles[direct]:
+    const message=social?'只有 '+roles[direct]+' 会回复 · 群里都能看到这条消息':live?(data.active[direct]?'仅补充给 '+roles[direct]+' · 项目改动仍按共享设置送审':roles[direct]+' 当前不在工作，未切换收件人'):
       direct==='gpt'?'本次仅 GPT · 可以修改所选项目文件':'本次仅 Gemini · 不读取项目文件';
     $('#bottom').textContent=$('#hint').textContent=message;
-    if(!social)$('#mode').innerHTML=icon('pair',16)+escape(live?roles[direct]:options[direct][0]);
+    if(!social)$('#mode').innerHTML=icon('pair',16)+escape(live?'仅 '+roles[direct]:options[direct][0])+icon('down',14);
   }
 }
-function rich(text){
-  return escape(text).split('\x60\x60\x60').map((part,i)=>i%2?'<pre>'+part.replace(/^[a-zA-Z0-9_-]*\n/,'')+'</pre>':part.replace(/\x60([^\x60\n]+)\x60/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')).join('');
-}
+const rich=Markdown.render;
 function markAddresses(bubble){
   const walker=document.createTreeWalker(bubble,NodeFilter.SHOW_TEXT);
   const nodes=[];
   while(walker.nextNode()){
     const node=walker.currentNode;
-    if(!node.parentElement.closest('code,pre,.secondary')&&/[@＠]/.test(node.data))nodes.push(node);
+    if(!node.parentElement.closest('code,pre,.secondary,.md-link')&&/[@＠]/.test(node.data))nodes.push(node);
   }
   for(const node of nodes){
     const tags=ChatTools.tags(node.data);
@@ -144,18 +138,21 @@ function markAddresses(bubble){
 function messages(changed){
   const near=changed||sc.scrollHeight-sc.clientHeight-sc.scrollTop<96;
   const log=$('#log');
-  if(changed){Reactions.hide();log.replaceChildren()}
   const c=data.chat;
-  for(const [idx,m] of c.messages.entries()){
-    let el=log.children[idx];
+  if(changed){Reactions.hide();log.replaceChildren();offset=Math.max(0,c.messages.length-100)}
+  $('#earlier').hidden=offset===0;
+  $('#earlier').textContent='查看更早消息 · 还剩 '+offset+' 条';
+  for(let idx=offset;idx<c.messages.length;idx++){
+    const m=c.messages[idx];
+    let el=log.children[idx-offset];
     if(!el){el=document.createElement('div');log.appendChild(el)}
-    if(el.raw===m.text&&el.photo===data.settings.photo&&el.name===data.settings.name){Reactions.sync(el,m);continue}
-    el.raw=m.text;el.photo=data.settings.photo;el.name=data.settings.name;
+    if(el.raw===m.text&&el.tag===m.tag&&el.photo===data.settings.photo&&el.name===data.settings.name){Reactions.sync(el,m);continue}
+    el.raw=m.text;el.tag=m.tag;el.photo=data.settings.photo;el.name=data.settings.name;
     if(m.who==='sys'){el.className='sys '+(m.tag||'');el.textContent=m.text;continue}
     const who=m.who;
     el.dataset.message=m.id||'';
     el.reactionKey=null;
-    const joint=m.groupId&&idx>0&&m.groupId===c.messages[idx-1].groupId&&c.messages[idx-1].who===who;
+    const joint=m.groupId&&idx>offset&&m.groupId===c.messages[idx-1].groupId&&c.messages[idx-1].who===who;
     el.className='row '+who+(joint?' joint':'')+(!changed&&mode==='group'?' incoming':'');
     if(m.groupId)el.dataset.turn=m.groupId;
     if(joint)el.setAttribute('aria-label',roles[who]+' 的第 '+m.part+' 条消息');
@@ -166,17 +163,19 @@ function messages(changed){
   if(near){sc.scrollTop=sc.scrollHeight;requestAnimationFrame(()=>{sc.scrollTop=sc.scrollHeight})}
 }
 function paint(next){
-  const changed=id!==next.chat.id;
+  const changed=id!==next.chat.id,archiveChange=!!data?.chat.archived!==!!next.chat.archived;
   if(changed){
     Mentions.reset();
-    if(id)drafts[id]={input:field.value,images,mode};
+    if(id&&next.list.some(x=>x.id===id))drafts[id]={input:field.value,images,mode,to};
     id=next.chat.id;const d=drafts[id];
-    field.value=d?.input||'';mode=d?.mode||next.chat.mode;images=d?.images||[];to='all';menu.hidden=true;
+    field.value=d?.input||'';mode=d?.mode||next.chat.mode;images=d?.images||[];to=d?.to||'all';menu.hidden=true;
   }
+  const existing=new Set(next.list.map(x=>x.id));
+  for(const key of Object.keys(drafts))if(!existing.has(key))delete drafts[key];
   const nearEnd=!changed && sc.scrollHeight-sc.clientHeight-sc.scrollTop<120;
   data=next;
   document.body.classList.toggle('empty',!data.chat.messages.length);
-  historyList();people();controls();messages(changed);syncClients();
+  Rooms.view(data.chat,changed);people();controls();messages(changed||archiveChange);syncClients();
   if(nearEnd)sc.scrollTop=sc.scrollHeight;
   if(changed)fit();
 }
@@ -237,6 +236,17 @@ function modelHint(w){
 // or replace a nickname, custom model ID or selection being edited.
 function syncClients(){
   if(!modal.open)return;
+  const summary=$('#reviewInfo');
+  if(summary){
+    const key=JSON.stringify([data.chat.state,data.chat.coverage,data.diagnostics]);
+    if(key!==summary.lastKey){
+      const closed=$('#coverage')&&!$('#coverage').open;
+      summary.innerHTML=coverage(data.chat)+diagnostics();
+      summary.lastKey=key;
+      if(closed&&$('#coverage'))$('#coverage').open=false;
+      $('#taskState').textContent=data.chat.state||'未开始';
+    }
+  }
   const checking=Object.values(data.links).some(l=>l.checking);
   const probe=$('[data-act="probe"]'),refresh=$('[data-act="refreshModels"]');
   if(probe)document.querySelectorAll('[data-act=probe]').forEach(b=>b.disabled=checking);
@@ -288,12 +298,14 @@ function preferences(){
   open('协作选项',`<div class="line">自动返工上限<span class="grow"></span><select id="rounds">${[0,1,2,3].map(n=>`<option value="${n}" ${s.retries===n?'selected':''}>${n?n+' 轮':'不自动返工'}</option>`).join('')}</select></div>
     <p>Gemini 独立审核后，明确要求修改时才会返工。遇到分歧或材料不足会停下来交给你判断。</p>
     <div class="sheet"><div class="line"><label><input type="checkbox" id="share" ${s.share?'checked':''}>向 Gemini 共享本轮变更</label></div>
-    <p>默认只共享 GPT 报告成功写入的常见文本和图片，以及本轮更新的 duo-review-* 预览图。会过滤部分敏感文件和行，无法保证识别所有机密。</p>
+    <p>默认共享 GPT 报告成功的文件差异、新文件与图片，以及本轮更新的 duo-review-* 预览图。过滤无法识别所有机密，涉及敏感项目时请关闭共享。</p>
     <div class="line"><label><input type="checkbox" id="broad" ${s.broad?'checked':''}>包括本轮其他文件变更</label></div>
-    <p>可包含脚本生成的作品，也可能包含其他程序同时改动的文件。涉密项目请关闭共享。</p>
+    <p>启用后会在内存中保存有限的任务前文本，比较脚本产生的改动。也可能包含其他程序同时修改的文件。</p>
     <div class="line"><label><input type="checkbox" id="progress" ${s.progress?'checked':''}>创意阶段同步 GPT 的文件进度</label></div>
-    <p>开启后，两位成员同时工作时，Gemini 也会收到 GPT 已写入的文件名。盲审仍使用新会话。</p></div>
-    <p>关闭后仍会传送需求和手动添加的图片。GPT 始终可操作选定项目。更改从下次发送起生效。</p>`,foot('savePrefs','保存'));
+    <p>共享开启时，文件名会排队等待 Gemini 回复后送达，可能多用一次订阅请求。盲审始终使用新会话。</p></div>
+    <p>关闭文件共享后仍会发送共同需求和手动附图。没有可审成品时会停在「待确认」。</p>
+    <div class="line"><label><input type="checkbox" id="diagnostics" ${s.diagnostics?'checked':''}>在详情中显示客户端诊断</label></div>
+    <p>从下次任务或群聊开始，仅在内存保留最近 12 条错误分类。关闭即清除，不保存原始日志。</p>`,foot('savePrefs','保存'));
 }
 function chatSettings(){
   const s=data.settings;
@@ -304,29 +316,53 @@ function chatSettings(){
     <p>两位共用频率限制，每五次发言最多回应一次。关闭后你仍可添加表情，已有表情会保留。</p>
     <p>输入 @ 或右键头像可以单独点名。消息仍对群里所有人可见。想让大家都聊，可以说「Gemini 你先说」。</p>`,foot('saveChat','保存'));
 }
+function diagnostics(){
+  if(!data.settings.diagnostics)return '';
+  return '<div id="diagnosticLog"><h3>客户端诊断 · 仅本次运行</h3><p>'+
+    ((data.diagnostics||[]).map(escape).join('<br>')||'当前对话暂无诊断记录')+'</p></div>';
+}
+function coverage(c){
+  const a=c.coverage;
+  if(!a)return '';
+  const rows=a.entries||[];
+  const count=(a.sent||0)+(a.skipped||0)-(a.hidden||0);
+  const pending=a.delivery==='pending',failed=a.delivery==='unconfirmed',ack=!pending&&!failed;
+  const notes=[!a.sent&&'本轮没有可独立检查的成品',
+    pending&&'正在等待 Gemini 回复',failed&&'未收到完整回复，无法确认送审结果',
+    a.sent&&!a.complete&&'审核范围不完整，请结合下方清单确认结果',
+    a.references&&('另有 '+a.references+' 张手动参考图，不计入成品'),
+    a.hidden&&('另有 '+a.hidden+' 项路径已隐藏，计入未审'),a.incomplete&&'文件扫描不完整',count>rows.length&&'仅显示部分清单'].filter(Boolean);
+  return `<details id="coverage" class="${a.complete&&ack?'':'limited'}" open>
+    <summary>盲审范围 · ${ack?'送审':'选入'} ${Number(a.sent)} 份（部分 ${Number(a.partial)}） · 未审 ${Number(a.skipped)}</summary>
+    <p>${escape(notes.join('。')||'材料完整，审核结果以任务状态为准。')}</p>
+    ${rows.length?'<ul>'+rows.map(x=>`<li><b class="${x.status==='已送审'?'':'partial'}">${escape(!ack&&x.status==='已送审'?'已选入':x.status)}</b><div>${escape(x.file)}<small>${escape(x.reason)}</small></div></li>`).join('')+'</ul>':''}
+  </details>`;
+}
 function groupDetails(c){
   const f=c.group||{};
   const totals=f.limit?`<h3>本次已发言 ${Number(f.turns)||0} 次 · 最多 ${Number(f.limit)} 次</h3>`:'';
   open('群聊详情 <small>DuoAgent v'+escape(data.version)+'</small>',`<p>每位成员先决定发一条还是分几条，全部发完后才会把「结束了」作为内部信号交给下一位。需要你回应时，群聊就会停下来。</p>${totals}
     ${['gpt','gem'].map(w=>`<div class="sheet"><div class="line">${avatar(w)}<b>${roles[w]}</b>${escape((c.models[w]||data.settings[w+'Model']||'默认')+EffortPicker.actual(c,w))}</div><p>${c.usage[w]?Number(c.usage[w]).toLocaleString()+' tokens':'本次暂无用量'}</p></div>`).join('')}
-    <p>「说完等我」会等当前成员发完，点「停止」则立即中止。插话会在下一次发言时优先处理。</p>
+    ${diagnostics()}<p>「说完等我」会等当前成员发完，点「停止」则立即中止。插话会在下一次发言时优先处理。</p>
     <div class="line"><button data-act="chatSettings">${icon('tune',16)}接话设置</button><span class="grow"></span><button data-act="models">切换模型</button></div>`);
 }
 function info(){
   const c=data.chat;
   if(c.mode==='group')return groupDetails(c);
-  open('协作详情',`<p>${escape(c.folder||'尚未选择目录')}</p><h3>最近一次任务 · ${escape(c.state||'未开始')}</h3>
+  open('协作详情',`<p>${escape(c.folder||'尚未选择目录')}</p><h3>最近一次任务 · <span id="taskState">${escape(c.state||'未开始')}</span></h3>
   <div class="sheet">${['gpt','gem'].map(w=>`<div class="line">${avatar(w)}<div class="textcol"><b>${roles[w]}</b><small>${escape((c.models[w]||'—')+EffortPicker.actual(c,w))}</small></div>${c.usage[w]?Number(c.usage[w]).toLocaleString()+' tokens':'—'}</div>`).join('')}</div>
   <p>用量来自各 CLI 的本轮报告，可能含缓存和上下文，不等同于订阅剩余额度。</p>
-  <h3>检测到变更的文件</h3><p>${c.files.map(escape).join('<br>')||'暂无记录'}</p>
-  <h3>协作方式</h3><p>双人协作时，GPT 先动手，Gemini 同时独立构思。建议会转给 GPT。之后用全新会话检查成品，不附带作者的自评。仅 GPT 可在选定目录开发。切换目录将开启新对话。</p>
+  <div id="reviewInfo">${coverage(c)}${diagnostics()}</div>
+  <details class="note-files"><summary>检测到变更的文件</summary><p>${c.files.map(escape).join('<br>')||'暂无记录'}</p></details>
+  <h3>协作方式</h3><p>双人协作时，GPT 先动手，Gemini 同时独立构思。含单独补充的 Gemini 回复不会自动转给 GPT。盲审使用新会话，只传共同需求与审核材料。仅发给 GPT 的文字仍可能体现在文件改动中。</p>
   <div class="line"><button data-act="preferences">${icon('tune')}协作选项</button><span class="grow"></span><small>DuoAgent ${escape(data.version)}</small></div>`);
 }
 function menus(){
   if(mode==='group')return;
   menu.hidden=!menu.hidden;
   if(menu.hidden)return;
-  const opts=inChat()?Object.fromEntries(['all',...Object.keys(data.active)].map(w=>[w,[roles[w],'pair','追加工作指令']])):Object.fromEntries(Object.entries(options).filter(([k])=>k!=='group'));
+  const targets=only()?[only()]:['all',...Object.keys(data.active)];
+  const opts=inChat()?Object.fromEntries(targets.map(w=>[w,[w==='all'?roles[w]:'仅 '+roles[w],'pair',w==='all'?'交给正在工作的成员，后续盲审也会看到':'只给这位成员，不自动转发补充原文']])):Object.fromEntries(Object.entries(options).filter(([k])=>k!=='group'));
   menu.innerHTML=Object.entries(opts).map(([k,[name,ic,d]])=>`<button data-act="choose" data-key="${k}" class="${k===(inChat()?to:mode)?'chosen':''}">${icon(ic,19)}<span class="textcol"><b>${name}</b><small>${d}</small></span>${k===(inChat()?to:mode)?icon('check',16):''}</button>`).join('');
 }
 async function send(){
@@ -336,26 +372,43 @@ async function send(){
   busy=true;controls();
   try{
     const direct=mode==='group'?'':Mentions.target();
-    const use=direct||mode;
-    if(!data.running && !['gem','group'].includes(use)&&!data.chat.folder && !await call('folder'))return;
-    await call('send',{mode:use,text,to:direct||to,images:images.map(x=>x.id)});
-    Mentions.reset(true);field.value='';images=[];fit();paint(await call('get'));
+    const use=direct||mode,task=data.task,recipient=direct||to,origin=id;
+    const ids=images.map(x=>x.id),input=field.value;
+    let room=id;
+    if(!data.running&&!['gem','group'].includes(use)&&!data.chat.folder){
+      if(!await call('folder'))return;
+      room=(await call('get')).chat.id;
+    }
+    await call('send',{room,task,mode:use,text,to:recipient,images:ids});
+    if(id===origin&&field.value===input){
+      Mentions.reset(true);field.value='';images=images.filter(i=>!ids.includes(i.id));fit();
+    }else if(drafts[origin]?.input===input)delete drafts[origin];
+    paint(await call('get'));
   }finally{busy=false;controls()}
 }
 async function action(k,v){
   switch(k) {
-    case 'space':if((mode==='group')===(v==='group'))return;await call('space',{group:v==='group'});field.focus();break;
+    case 'space':Rooms.reset();if(!data.chat.archived&&(mode==='group')===(v==='group')){Rooms.render();return}await call('space',{group:v==='group'});field.focus();break;
+    case 'earlier':{
+      const top=sc.scrollTop,h=sc.scrollHeight;
+      offset=Math.max(0,offset-100);Reactions.hide();$('#log').replaceChildren();
+      messages(false);sc.scrollTop=top+(sc.scrollHeight-h);return;
+    }
     case 'say':field.value=groupPrompts[v];fit();field.focus();return;
     case 'models':return models();
     case 'refreshModels':case 'probe':return call('probe');
     case 'cli':return call('cli',{who:v});
     case 'saveModels':await call('settings',{gptModel:$('#pick-gpt').value,gemModel:$('#pick-gem').value,gptEfforts:EffortPicker.changes()});modal.close();break;
-    case 'new':await call('new');$('#search').value='';field.focus();break;
+    case 'new':{
+      const keep=Object.keys(drafts).filter(k=>k!==id&&(drafts[k].input||drafts[k].images.length));
+      if(field.value||images.length)keep.push(id);
+      Rooms.reset();await call('new',{keep});break;
+    }
     case 'select':await call('select',{id:v});break;
-    case 'remove':confirmId=v;open('删除这条对话？','<p>删除本机对话记录，保留项目文件。官方客户端可能仍有自己的记录。</p>',foot('confirm','删除','danger'));return;
-    case 'confirm':await call('remove',{id:confirmId});modal.close();break;
+    case 'recent':case 'archives':case 'remove':case 'confirm':case 'archive':
+    case 'restore':case 'rename':case 'saveTitle':await Rooms.act(k,v);break;
     case 'collapse':document.body.classList.toggle('collapsed');fit();return;
-    case 'search':$('#search').hidden=!$('#search').hidden;$('#search').value='';historyList();$('#search').focus();return;
+    case 'search':$('#search').hidden=!$('#search').hidden;$('#search').value='';Rooms.render();$('#search').focus();return;
     case 'folder':await call('folder');break;
     case 'reveal':return call('reveal');
     case 'fun':await call('settings',{fun:!data.settings.fun});break;
@@ -383,6 +436,7 @@ async function action(k,v){
     case 'settings':return settings();
     case 'gemHelp':settings();$('#cli-gem').closest('.sheet').scrollIntoView({block:'nearest'});return;
     case 'agyGuide':return call('agyGuide');
+    case 'webLink':return call('webLink',{url:v});
     case 'copyInstall':case 'copyLogin':{
       const install=k==='copyInstall',link=data.links.gem;
       if(install?!missingAgy(link):!link.file||link.ok)return;
@@ -401,11 +455,12 @@ async function action(k,v){
       paint(await call('get'));settings();
       ['myname','gemModel','gptModel'].forEach((x,i)=>$('#'+x).value=unsaved[i]);return;
     }
-    case 'savePrefs':await call('settings',{share:$('#share').checked,broad:$('#broad').checked,progress:$('#progress').checked,retries:$('#rounds').value});modal.close();break;
+    case 'savePrefs':await call('settings',{share:$('#share').checked,broad:$('#broad').checked,progress:$('#progress').checked,diagnostics:$('#diagnostics').checked,retries:$('#rounds').value});modal.close();break;
     case 'save':await call('settings',{name:$('#myname').value,gemModel:$('#gemModel').value.trim(),gptModel:$('#gptModel').value.trim()});modal.close();break;
     case 'copy':await navigator.clipboard.writeText(data.chat.messages[v].text);toast('已复制');return;
   }
   paint(await call('get'));
+  if(['new','space','restore'].includes(k))field.focus();
 }
 document.onclick=e=>{
   const b=e.target.closest('[data-act]');
@@ -419,5 +474,23 @@ document.onkeydown=e=>{
   if(e.ctrlKey&&e.key.toLowerCase()==='n'){e.preventDefault();action('new').catch(err=>toast(err.message))}
   if(e.key==='Enter'&&!e.shiftKey&&e.target===field){e.preventDefault();send().catch(err=>toast(err.message))}
 };
-window.duo.onChange(paint);window.duo.onProblem(toast);
+function append(packet){
+  if(!data||packet.id!==id)return;
+  const near=sc.scrollHeight-sc.clientHeight-sc.scrollTop<96,rows=data.chat.messages;
+  for(const u of packet.updates){
+    const i=rows.findLastIndex(m=>m.id===u.id),m=rows[i];
+    if(!m||m.text.length<u.at){
+      call('get').then(paint).catch(e=>toast(e.message));return;
+    }
+    // A refresh or a concurrent selection may already contain part of a delta.
+    const tail=u.text.slice(m.text.length-u.at);
+    if(!tail)continue;
+    m.text+=tail;
+    const el=$('#log').children[i-offset];
+    if(!el||el.dataset.message!==m.id)continue;
+    el.raw=m.text;el.querySelector('.bubble').innerHTML=rich(m.text);
+  }
+  if(near)sc.scrollTop=sc.scrollHeight;
+}
+window.duo.onAppend(append);window.duo.onChange(paint);window.duo.onProblem(toast);
 call('get').then(s=>{paint(s);field.focus()}).catch(e=>toast(e.message));
