@@ -56,6 +56,11 @@ function member(name){
       if(part){
         assert.equal(name,part.who);
         if(idx>0&&!part.start)assert.ok(text.includes('"text":"结束了"'));
+        if(part.web){
+          this.log('web','start','search');
+          await wait(520,undefined,{signal:this.abort.signal});
+          this.log('web',part.web,'search');
+        }
         return JSON.stringify({messages:part.messages,next:part.next,reaction:part.reaction});
       }
       return JSON.stringify({messages:['这次先聊第一个点。','然后是第二个点。','你怎么想？'],next:'peer'});

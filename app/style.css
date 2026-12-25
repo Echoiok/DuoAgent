@@ -263,3 +263,20 @@ body.archived #bottom{display:none}
 #diagnosticLog p{padding:3px 0}
 @media(max-width:1070px){#historyBar button{padding:5px 6px}}
 @media(hover:none){.hist .room-more{opacity:1}}
+/* Search preferences and traces from the CLI, independent of model prose. */
+#webMode{flex:none;white-space:nowrap;gap:5px;font-size:12.5px;color:#265e50;background:#eef6f1;padding:7px 9px}
+#webMode[data-choice=prefer]{color:#fff;background:#166950}
+#webMode[data-choice=off]{color:#66766f;background:#f2f4f5}
+#webMode:hover{box-shadow:inset 0 0 0 1px #97b4a8}
+#menu[data-type=webModes]{width:min(334px,calc(100% - 20px))}
+#menu[data-type=webModes] button{gap:9px}
+#menu[data-type=webModes] .textcol small{margin-top:3px;line-height:1.45;color:#607169}
+#menu[data-type=webModes] p{margin:5px 6px 1px;padding:9px 6px 3px;border-top:1px solid var(--edge);color:#63716a;font-size:11.5px;line-height:1.6}
+#tools{flex-wrap:nowrap}
+#tools>button:not(#models){flex-shrink:0}
+#tools #models{min-width:0}
+.by{flex-wrap:wrap}
+.web-badge{display:inline-flex;align-items:center;gap:4px;color:#326654;font-size:11px;white-space:nowrap;border-radius:6px;background:#eaf5ef;padding:3px 6px}
+.web-badge.pending{background:#faf1df;color:#805e28}
+@media(max-width:1070px){body:not(.social) #webMode span{display:none}.social #models{max-width:45%}}
+@media(max-height:690px){#menu[data-type=webModes]{bottom:50px}#menu[data-type=webModes] button{padding:7px 9px}}

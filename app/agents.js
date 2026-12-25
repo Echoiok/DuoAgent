@@ -4,6 +4,7 @@ const path=require('node:path');
 const {tempFolder,dispose,gemSelection,category}=require('./runtime');
 const {Rpc,initCodex,initAgy,status}=require('./rpc');
 const {turnEffort}=require('./effort');
+const {WebEvents,webMode}=require('./web-search');
 const deadline=45*60*1000;
 const mime={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp'};
 function cleanError(s) {
@@ -22,7 +23,7 @@ async function clientFile(who,settings) {
   return s.file;
 }
 class Codex {
-  constructor(cwd,settings,log) { this.cwd=cwd;this.settings=settings;this.log=log; }
+  constructor(cwd,settings,log) { this.cwd=cwd;this.settings=settings;this.log=log;this.web=new WebEvents(log); }
   async open() {
     const file=await clientFile('gpt',this.settings);
     if(this.stopped) throw Error('已停止');
@@ -34,6 +35,8 @@ class Codex {
     rpc.onClose=e=>this.finish(e);
     await initCodex(rpc);
     const opt={cwd:this.cwd,sandbox:this.settings.social?'read-only':'workspace-write',approvalPolicy:'never',ephemeral:true};
+    // Search runs in Codex's built-in tool, independently of the command sandbox.
+    opt.config={web_search:webMode(this.settings.web)==='off'?'disabled':'live'};
     if(this.settings.gptModel) opt.model=this.settings.gptModel;
     const r=await rpc.ask('thread/start',opt,90000);
     this.thread=r.thread.id;
@@ -57,9 +60,10 @@ class Codex {
         if(i.type==='commandExecution') this.log('note','正在运行命令');
         if(i.type==='fileChange') this.log('note','正在修改文件');
         if(i.type==='mcpToolCall') this.log('note','调用工具 · '+i.tool);
-        if(i.type==='webSearch') this.log('note','正在搜索资料');
+        this.web.codex(i,false);
         break;
       case 'item/completed':
+        this.web.codex(i,true);
         if(i.type==='agentMessage' && i.text) {
           this.lastText=i.text;
           if(!this.delta?.has(i.id)) this.log('text',i.text,i.id);
@@ -93,7 +97,7 @@ class Codex {
   async ask(text,images=[]) {
     if(!this.thread) await this.open();
     if(this.stopped || this.rpc.closed) throw Error('Codex 连接已结束');
-    this.delta=new Set();this.lastText='';this.err='';
+    this.delta=new Set();this.lastText='';this.err='';this.web=new WebEvents(this.log);
     const input=[{type:'text',text},...images.map(i=>({type:'localImage',path:i}))];
     return new Promise((resolve,reject)=>{
       this.done={resolve,reject};
@@ -127,14 +131,15 @@ class Gemini {
     this.dir=tempFolder('review');
     const rpc=this.rpc=new Rpc(file,['acp','--sandbox','--include-default-customizations=false'],this.dir);
     if(this.settings.diagnostics)rpc.onDiagnostic=label=>this.log('diagnostic',label);
-    rpc.onDenied=()=>this.log('note','审核会话未授权工具操作');
+    rpc.onDenied=()=>this.log('note','Gemini 请求了额外工具权限，已拒绝');
     rpc.onEvent=(m,p)=>{
       if(m!=='session/update'||!this.active||p.sessionId!==this.id)return;
       const u=p.update||{};
       if(u.sessionUpdate==='agent_message_chunk' && u.content?.type==='text') {
         this.text+=u.content.text;this.log('text',u.content.text,'gem');
       }
-      if(u.sessionUpdate==='tool_call') this.log('note','Gemini 正在检查材料');
+      if(u.sessionUpdate==='tool_call'&&u.kind!=='search'&&u.kind!=='fetch')this.log('note','Gemini 正在检查材料');
+      this.web.gemini(u);
     };
     const {caps,session}=await initAgy(rpc,this.dir);
     this.id=session.sessionId;this.images=!!caps.agentCapabilities?.promptCapabilities?.image;
@@ -152,7 +157,7 @@ class Gemini {
     if(images.length && !this.images)throw Error('当前反重力版本不支持图片输入');
     const prompt=[{type:'text',text},...images.map(i=>({type:'image',mimeType:mime[path.extname(i).toLowerCase()],data:fs.readFileSync(i).toString('base64')}))];
     if(this.active)throw Error('Gemini 仍在处理上一条消息');
-    this.active=true;this.text='';
+    this.active=true;this.text='';this.web=new WebEvents(this.log);
     try {
       const r=await this.rpc.ask('session/prompt',{sessionId:this.id,prompt},deadline);
       if(r.stopReason!=='end_turn')throw Error('Gemini 中断 · '+r.stopReason);

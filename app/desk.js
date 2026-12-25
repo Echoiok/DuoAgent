@@ -12,6 +12,11 @@ const options={
 };
 const roles={gpt:'GPT',gem:'Gemini',all:'共同补充'};
 const only=()=>['gpt','gem'].includes(data.chat.mode)?data.chat.mode:'';
+const webChoices={
+  auto:['按需联网','globe','你要求查证或需要最新资料时再搜索'],
+  prefer:['优先联网','search','收到新问题时优先搜索，后续接话按需查证'],
+  off:['关闭搜索','off','GPT 禁用搜索，Gemini 按指令不搜，仍需联网']
+};
 const groupPrompts={hi:'先互相介绍一下吧，你们俩平时最喜欢聊什么？',fun:'如果明天一起放假，你们俩会怎么安排这一天？',debate:'来场友好辩论吧，猫和狗谁更适合当程序员的搭档？Gemini 你先选一个吧。'};
 const workIntro=$('#sub').innerHTML,workButtons=$('#suggest').innerHTML;
 const starters={
@@ -48,7 +53,7 @@ function liveRoom(c,live){
   const f=c.group||{};
   if(live){
     const who=Object.keys(data.active)[0];
-    let activity=who?`<span>${avatar(who)}<b>${roles[who]}</b>${escape(data.active[who])}<i class="dot on busy"></i></span>`:'<span>正在交接…</span>';
+    let activity=who?`<span>${avatar(who)}<b>${roles[who]}</b>${escape(c.activity[who]||data.active[who])}<i class="dot on busy"></i></span>`:'<span>正在交接…</span>';
     if(f.turns+2>=f.limit && !f.queued)activity+=`<span class="secondary">剩余 ${Math.max(0,f.limit-f.turns)} 次发言</span>`;
     if(f.queued)activity+=`<span class="secondary">已收到 ${f.queued} 条插话</span>`;
     return activity+`<button class="wait-me" data-act="floor" aria-pressed="${!!f.takeFloor}">${icon(f.takeFloor?'check':'chat',15)}${f.takeFloor?'说完等你 · 取消':'说完等我'}</button>`;
@@ -69,6 +74,11 @@ function controls(){
   $('#folder').hidden=social;
   $('#mode').hidden=social;
   $('#models').hidden=live;
+  const web=$('#webMode'),choice=Object.hasOwn(webChoices,s.web)?s.web:'auto';
+  web.hidden=live;web.dataset.choice=choice;
+  web.innerHTML=icon(webChoices[choice][1],16)+'<span>'+webChoices[choice][0]+'</span>'+icon('down',12);
+  web.title='网页搜索 · '+webChoices[choice][2];
+  web.setAttribute('aria-label','网页搜索偏好 · '+webChoices[choice][0]);
   const named=['gpt','gem'].filter(w=>s[w+'Model']);
   const intensity=EffortPicker.summary(s);
   const link=data.links.gem,helpGem=$('#gemHelp');
@@ -135,6 +145,16 @@ function markAddresses(bubble){
     }
   }
 }
+function webBadge(m){
+  const web=m.web;
+  if(!web||!['gem','gpt'].includes(m.who))return '';
+  const searches=Number(web.searches)||0,pages=Number(web.pages)||0;
+  const active=searches+pages>0;
+  const label=active?(searches?'已搜索网页':'已请求网页'):web.failures?'搜索失败':'未检测到搜索';
+  const tips=active?'客户端报告了 '+searches+' 次搜索和 '+pages+' 次网页操作。'+(web.failures?'另有调用失败。':'')+'请核对回答中的来源。':
+    web.failures?'客户端报告本次搜索未成功。':'本次未收到搜索工具的完成记录，回复可能来自已有知识。';
+  return `<span class="web-badge ${active?'':'pending'}" title="${escape(tips)}">${icon('globe',12)}${label}</span>`;
+}
 function messages(changed){
   const near=changed||sc.scrollHeight-sc.clientHeight-sc.scrollTop<96;
   const log=$('#log');
@@ -146,8 +166,9 @@ function messages(changed){
     const m=c.messages[idx];
     let el=log.children[idx-offset];
     if(!el){el=document.createElement('div');log.appendChild(el)}
-    if(el.raw===m.text&&el.tag===m.tag&&el.photo===data.settings.photo&&el.name===data.settings.name){Reactions.sync(el,m);continue}
-    el.raw=m.text;el.tag=m.tag;el.photo=data.settings.photo;el.name=data.settings.name;
+    const webKey=m.web&&JSON.stringify(m.web);
+    if(el.webKey===webKey&&el.raw===m.text&&el.tag===m.tag&&el.photo===data.settings.photo&&el.name===data.settings.name){Reactions.sync(el,m);continue}
+    el.webKey=webKey;el.raw=m.text;el.tag=m.tag;el.photo=data.settings.photo;el.name=data.settings.name;
     if(m.who==='sys'){el.className='sys '+(m.tag||'');el.textContent=m.text;continue}
     const who=m.who;
     el.dataset.message=m.id||'';
@@ -156,7 +177,7 @@ function messages(changed){
     el.className='row '+who+(joint?' joint':'')+(!changed&&mode==='group'?' incoming':'');
     if(m.groupId)el.dataset.turn=m.groupId;
     if(joint)el.setAttribute('aria-label',roles[who]+' 的第 '+m.part+' 条消息');
-    el.innerHTML=avatar(who,data.settings.photo)+`<div class="talk"><div class="by"><b>${escape(who==='me'?data.settings.name:roles[who])}</b><label>${escape(m.tag)}</label><time>${new Date(m.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</time><button data-act="copy" data-key="${idx}" class="copy" title="复制正文">${icon('copy',14)}</button>${Reactions.buttons(m)}</div><div class="bubble">${rich(m.text)}${m.images?.length?'<div class="secondary">图片 · '+escape(m.images.join('、'))+'</div>':''}</div><div class="chips"></div></div>`;
+    el.innerHTML=avatar(who,data.settings.photo)+`<div class="talk"><div class="by"><b>${escape(who==='me'?data.settings.name:roles[who])}</b><label>${escape(m.tag)}</label>${webBadge(m)}<time>${new Date(m.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}</time><button data-act="copy" data-key="${idx}" class="copy" title="复制正文">${icon('copy',14)}</button>${Reactions.buttons(m)}</div><div class="bubble">${rich(m.text)}${m.images?.length?'<div class="secondary">图片 · '+escape(m.images.join('、'))+'</div>':''}</div><div class="chips"></div></div>`;
     if(who==='me'&&/[@＠]/.test(m.text))markAddresses(el.querySelector('.bubble'));
     Reactions.sync(el,m);
   }
@@ -357,10 +378,20 @@ function info(){
   <h3>协作方式</h3><p>双人协作时，GPT 先动手，Gemini 同时独立构思。含单独补充的 Gemini 回复不会自动转给 GPT。盲审使用新会话，只传共同需求与审核材料。仅发给 GPT 的文字仍可能体现在文件改动中。</p>
   <div class="line"><button data-act="preferences">${icon('tune')}协作选项</button><span class="grow"></span><small>DuoAgent ${escape(data.version)}</small></div>`);
 }
-function menus(){
-  if(mode==='group')return;
-  menu.hidden=!menu.hidden;
-  if(menu.hidden)return;
+function menus(type='modes'){
+  if(type==='modes'&&mode==='group'||type==='webModes'&&inChat())return;
+  const close=!menu.hidden&&menu.dataset.type===type;
+  menu.hidden=close;
+  if(close)return;
+  menu.dataset.type=type;
+  const anchor=type==='webModes'?$('#webMode'):$('#mode');
+  menu.style.left=Math.min(anchor.offsetLeft,$('#composer').clientWidth-menu.offsetWidth-10)+'px';
+  if(type==='webModes'){
+    const selected=Object.hasOwn(webChoices,data.settings.web)?data.settings.web:'auto';
+    menu.innerHTML=Object.entries(webChoices).map(([key,[name,ic,tip]])=>`<button class="${selected===key?'chosen':''}" data-act="pickWeb" data-key="${key}">${icon(ic,18)}<span class="textcol"><b>${name}</b><small>${tip}</small></span>${selected===key?icon('check',16):''}</button>`).join('')+
+      '<p>工作和群聊共用选择。搜索词会交给服务商，盲审只看送审材料。</p>';
+    return;
+  }
   const targets=only()?[only()]:['all',...Object.keys(data.active)];
   const opts=inChat()?Object.fromEntries(targets.map(w=>[w,[w==='all'?roles[w]:'仅 '+roles[w],'pair',w==='all'?'交给正在工作的成员，后续盲审也会看到':'只给这位成员，不自动转发补充原文']])):Object.fromEntries(Object.entries(options).filter(([k])=>k!=='group'));
   menu.innerHTML=Object.entries(opts).map(([k,[name,ic,d]])=>`<button data-act="choose" data-key="${k}" class="${k===(inChat()?to:mode)?'chosen':''}">${icon(ic,19)}<span class="textcol"><b>${name}</b><small>${d}</small></span>${k===(inChat()?to:mode)?icon('check',16):''}</button>`).join('');
@@ -369,7 +400,7 @@ async function send(){
   const text=field.value.trim();
   if(!text){field.focus();return}
   if(busy)return;
-  busy=true;controls();
+  menu.hidden=true;busy=true;controls();
   try{
     const direct=mode==='group'?'':Mentions.target();
     const use=direct||mode,task=data.task,recipient=direct||to,origin=id;
@@ -412,7 +443,8 @@ async function action(k,v){
     case 'folder':await call('folder');break;
     case 'reveal':return call('reveal');
     case 'fun':await call('settings',{fun:!data.settings.fun});break;
-    case 'modes':return menus();
+    case 'webModes':case 'modes':return menus(k);
+    case 'pickWeb':await call('settings',{web:v});field.focus();break;
     case 'choose':Mentions.reset(true);if(inChat())to=v;else mode=v;controls();field.focus();return;
     case 'images':images=[...images,...await call('images')].slice(0,4);controls();return;
     case 'unattach':images.splice(Number(v),1);controls();return;
@@ -464,13 +496,19 @@ async function action(k,v){
 }
 document.onclick=e=>{
   const b=e.target.closest('[data-act]');
-  if(b?.dataset.act!=='modes')menu.hidden=true;
+  if(!['modes','webModes'].includes(b?.dataset.act))menu.hidden=true;
   if(b) action(b.dataset.act,b.dataset.key).catch(e=>toast(e.message));
 };
 document.onkeydown=e=>{
   if(modal.open||e.isComposing||e.keyCode===229)return;
   if(Mentions.handle(e))return;
   if(e.key==='Escape')menu.hidden=true;
+  if(!menu.hidden&&['ArrowUp','ArrowDown'].includes(e.key)){
+    const choices=[...menu.querySelectorAll('button')];
+    const index=choices.indexOf(e.target);
+    choices[(index<0?(e.key==='ArrowDown'?0:choices.length-1):(index+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length)].focus();
+    e.preventDefault();return;
+  }
   if(e.ctrlKey&&e.key.toLowerCase()==='n'){e.preventDefault();action('new').catch(err=>toast(err.message))}
   if(e.key==='Enter'&&!e.shiftKey&&e.target===field){e.preventDefault();send().catch(err=>toast(err.message))}
 };

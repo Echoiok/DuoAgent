@@ -4,6 +4,7 @@ const CliSetup=require('./cli-setup');
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const {DeskStore,StreamBatch}=require('./store');
 const {cleanupPending}=require('./runtime');
+const {webMode}=require('./web-search');
 const {fresh,front,startRoom,target,firstTitle,manage}=require('./history');
 const {Work,labels,budget}=require('./work');
 const {version}=require('../package.json');
@@ -25,7 +26,7 @@ const connections=new Connections(who=>db.settings[who+'Path'],()=>{
 });
 const {links,models}=connections;
 let attachments=new Map();
-const defaults={name:'开发者',gptEfforts:{},aiReactions:true,diagnostics:false,chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
+const defaults={name:'开发者',gptEfforts:{},aiReactions:true,diagnostics:false,web:'auto',chatLimit:8,fun:true,retries:1,share:true,broad:false,progress:false,gptPath:'',gemPath:'',gptModel:'',gemModel:'',photo:''};
 
 function setup() {
   file=path.join(app.getPath('userData'),'desk.json');
@@ -128,6 +129,7 @@ async function handle(cmd,p={}) {
         s.diagnostics=p.diagnostics;
         if(!s.diagnostics)reports=new WeakMap();
       }
+      if('web' in p&&webMode(p.web)===p.web)s.web=p.web;
       if(typeof p.aiReactions==='boolean')s.aiReactions=p.aiReactions;
       if(typeof p.fun==='boolean')s.fun=p.fun;
       if(typeof p.name==='string')s.name=p.name.trim().slice(0,22)||'开发者';

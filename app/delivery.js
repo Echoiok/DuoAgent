@@ -50,7 +50,10 @@ class Followups{
       this.host.base.gem=this.host.usage.gem;
       const instruction=this.stage==='独立创意'?'给出最终的简短创意和验收条件。':
         this.stage==='独立咨询'?'直接回应补充问题。':'仍仅依据现有证据复核，末行单独写「审核结果：通过」「审核结果：修改」或「审核结果：待确认」。';
-      answer=await member.ask('以下是上一条回答期间收到的补充。请综合它们重新作答，不要调用工具。'+instruction+'\n'+prompt,[]);
+      const question=batch.filter(i=>!i.progress).map(i=>i.text).join('\n');
+      const search=this.host.searchGuide?.('gem',this.stage,question,true)||'不要调用工具。';
+      answer=await member.ask(search+'以下是上一条回答期间收到的补充。请综合它们重新作答。'+instruction+'\n'+prompt,[]);
+      this.host.finishSearch?.('gem');
       this.host.check();
       if(batch.some(i=>i.privateNote))this.host.privateGem=true;
       this.update(batch,'已回复');

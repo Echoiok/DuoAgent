@@ -11,21 +11,42 @@ const Markdown=(()=>{
       return u.href;
     }catch{return ''}
   }
+  function linkButton(link,label){
+    return '<button class="md-link" data-act="webLink" data-key="'+quote(link)+'" title="'+quote(link)+'">'+quote(label)+' ↗</button>';
+  }
+  // Some CLI models emit bare HTTPS citations. Keep code and Markdown
+  // images literal, and route every link through the same native confirmation.
+  function prose(s){
+    let out='',i=0;
+    for(const m of s.matchAll(/https:\/\/[^\s\x60<>"'\[\]（）【】。，、；：！？《》“”]+/gi)){
+      let raw=m[0].replace(/[.,;!?]+$/,'');
+      if(raw.endsWith(')')){
+        let balance=0;
+        for(const ch of raw)balance+=ch==='('?1:ch===')'?-1:0;
+        while(balance<0&&raw.endsWith(')')){raw=raw.slice(0,-1);balance++}
+      }
+      const href=webUrl(raw);
+      if(!href||/[\w@]/.test(s[m.index-1]||''))continue;
+      out+=quote(s.slice(i,m.index))+linkButton(href,raw);
+      i=m.index+raw.length;
+    }
+    return out+quote(s.slice(i));
+  }
   function inline(s){
     const re=/\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|(!?)\[([^\[\]\n]{1,300})\]\(([^()\n]{1,2048})\)/g;
     let result='',pos=0;
     for(const m of s.matchAll(re)){
-      result+=quote(s.slice(pos,m.index));
+      result+=prose(s.slice(pos,m.index));
       pos=m.index+m[0].length;
       if(m[1])result+='<code>'+quote(m[1])+'</code>';
       else if(m[2])result+='<b>'+quote(m[2])+'</b>';
       else{
         const link=webUrl(m[5]);
         if(m[3]||!link)result+=quote(m[4]);
-        else result+='<button class="md-link" data-act="webLink" data-key="'+quote(link)+'" title="'+quote(link)+'">'+quote(m[4])+' ↗</button>';
+        else result+=linkButton(link,m[4]);
       }
     }
-    return result+quote(s.slice(pos));
+    return result+prose(s.slice(pos));
   }
   function highlight(s,lang){
     if(!/^(?:js|jsx|ts|tsx|javascript|typescript|css|py|python|json|c|cpp|java|cs|go|rs|rust|lua|luau|sh|bash|ps1|powershell|sql)$/i.test(lang)||s.length>30000)return quote(s);
